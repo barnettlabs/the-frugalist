@@ -16,7 +16,7 @@ import { fromNumericColumn, toNumericColumn } from '@frugalist/contracts';
  * a user something like $1,234.5600000000001.
  *
  * Converting the float columns to numeric is worth doing - but as its own
- * change, after the migration. Doing it now would mean Laravel and the Hono
+ * change, after the migration. Doing it now would mean Laravel and the new
  * service disagreed about the column type while both were live, and every
  * calculator parity failure would have two possible causes instead of one.
  */

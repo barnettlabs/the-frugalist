@@ -5,6 +5,7 @@ import { db } from '../db/client.js';
 import { announcements, notifications, retailers, users } from '../db/schema.js';
 import { createApp } from '../http/app.js';
 import { createLegacyUser, createPlainUser, signIn } from '../test/factories.js';
+import { request } from '../test/http.js';
 
 /**
  * Coverage for the rest of the ported surface.
@@ -26,7 +27,7 @@ let userPassword = '';
 let otherUserId = 0;
 
 const authed = (path: string, token_: string, init: RequestInit = {}) =>
-	app.request(path, {
+	request(app, path, {
 		...init,
 		headers: {
 			'Content-Type': 'application/json',
@@ -290,21 +291,21 @@ describe('public endpoints', () => {
 			.insert(announcements)
 			.values({ title: 'Public', message: 'Hello', createdAt: now, updatedAt: now } as never);
 
-		const res = await app.request('/announcements');
+		const res = await request(app, '/announcements');
 
 		expect(res.status).toBe(200);
 		expect(Array.isArray(await res.json())).toBe(true);
 	});
 
 	it('serves retailers wrapped in { retailers } without authentication', async () => {
-		const res = await app.request('/retailers');
+		const res = await request(app, '/retailers');
 
 		expect(res.status).toBe(200);
 		expect(Array.isArray(((await res.json()) as { retailers: unknown[] }).retailers)).toBe(true);
 	});
 
 	it('accepts an anonymous bug report', async () => {
-		const res = await app.request('/bug-reports', {
+		const res = await request(app, '/bug-reports', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({
@@ -330,7 +331,7 @@ describe('public endpoints', () => {
 	});
 
 	it('rejects a bug report missing required fields', async () => {
-		const res = await app.request('/bug-reports', {
+		const res = await request(app, '/bug-reports', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ subject: 'Only a subject' }),
@@ -385,14 +386,14 @@ describe('routing', () => {
 		// Regression: mounting a router at the root with a wildcard requireAuth made
 		// every unmatched /* request answer 401 before the 404 handler ran.
 		// Wrong, and confusing to debug from a client.
-		const res = await app.request('/does-not-exist');
+		const res = await request(app, '/does-not-exist');
 
 		expect(res.status).toBe(404);
 		expect((await res.json()) as { message: string }).toHaveProperty('message');
 	});
 
 	it('still answers 401 for a real authenticated route', async () => {
-		expect((await app.request('/dashboard/stats')).status).toBe(401);
+		expect((await request(app, '/dashboard/stats')).status).toBe(401);
 	});
 });
 
@@ -405,7 +406,7 @@ describe('admin gate', () => {
 	});
 
 	it('refuses an anonymous request', async () => {
-		expect((await app.request('/admin/retailers')).status).toBe(401);
+		expect((await request(app, '/admin/retailers')).status).toBe(401);
 	});
 
 	it('allows an admin', async () => {
@@ -438,7 +439,7 @@ describe('admin retailers', () => {
 		const adminRow = adminBody.retailers.find((r) => r.slug === `secret-${suffix}`);
 		expect(adminRow?.api_key).toBe('super-secret-key');
 
-		const publicBody = (await (await app.request('/retailers')).json()) as {
+		const publicBody = (await (await request(app, '/retailers')).json()) as {
 			retailers: Record<string, unknown>[];
 		};
 		const publicRow = publicBody.retailers.find((r) => r.slug === `secret-${suffix}`);

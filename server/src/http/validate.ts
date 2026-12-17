@@ -1,58 +1,48 @@
 import { validationErrorBody, zodToValidationErrors } from '@frugalist/contracts';
-import type { Context, MiddlewareHandler, ValidationTargets } from 'hono';
-import type { ZodSchema, z } from 'zod';
+import type { FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
+import type { ZodSchema } from 'zod';
+
+export type ValidationTarget = 'json' | 'query' | 'param';
 
 /**
  * Request validation that fails the way Laravel failed.
  *
- * Hono's own zValidator returns Zod's error format, which no client here can
- * read. This wrapper keeps the ergonomics and swaps the failure body for the
- * 422 envelope in contracts/errors.
+ * Fastify's own schema validation answers 400 in its own error format, which no
+ * client here can read. This hook swaps the failure for the 422 envelope in
+ * contracts/errors, and keeps the Zod schemas - with their Laravel-worded
+ * messages - as the single description of each request.
+ *
+ * Used as a route's preHandler, so it runs after the plugin-level auth hook and
+ * before the handler.
  */
-export function validate<T extends ZodSchema, Target extends keyof ValidationTargets>(
-	target: Target,
-	schema: T,
-): MiddlewareHandler<
-	{ Variables: { [K in Target as `valid_${string & K}`]: z.infer<T> } },
-	string
-> {
-	return async (c, next) => {
-		const raw = await readTarget(c, target);
-		const result = schema.safeParse(raw);
+export function validate(target: ValidationTarget, schema: ZodSchema): preHandlerAsyncHookHandler {
+	return async (request, reply) => {
+		const result = schema.safeParse(readTarget(request, target));
 
 		if (!result.success) {
-			return c.json(validationErrorBody(zodToValidationErrors(result.error.issues)), 422);
+			return reply.code(422).send(validationErrorBody(zodToValidationErrors(result.error.issues)));
 		}
 
-		c.set(`valid_${String(target)}` as never, result.data as never);
-		await next();
+		request.validated = { ...request.validated, [target]: result.data };
 	};
 }
 
-async function readTarget(c: Context, target: keyof ValidationTargets): Promise<unknown> {
+function readTarget(request: FastifyRequest, target: ValidationTarget): unknown {
 	switch (target) {
-		case 'json': {
-			// An empty or malformed body should read as "no fields provided" so the
-			// schema reports the missing fields, rather than surfacing a parse error.
-			try {
-				return await c.req.json();
-			} catch {
-				return {};
-			}
-		}
+		case 'json':
+			// A request with no body at all should read as "no fields provided" so
+			// the schema reports the missing fields. A malformed one already reads
+			// that way - see the content-type parser in app.ts. Only `undefined`
+			// means "no body": a literal JSON `null` is a body, and is the schema's
+			// to reject.
+			return request.body === undefined ? {} : request.body;
 		case 'query':
-			return c.req.query();
+			return request.query;
 		case 'param':
-			return c.req.param();
-		case 'header':
-			return Object.fromEntries(c.req.raw.headers.entries());
-		case 'form':
-			return await c.req.parseBody();
-		default:
-			return {};
+			return request.params;
 	}
 }
 
-export function validated<T>(c: Context, target: keyof ValidationTargets): T {
-	return c.get(`valid_${String(target)}` as never) as T;
+export function validated<T>(request: FastifyRequest, target: ValidationTarget): T {
+	return request.validated?.[target] as T;
 }

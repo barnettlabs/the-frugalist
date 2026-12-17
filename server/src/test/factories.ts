@@ -4,6 +4,8 @@ import { hash as hashBcrypt } from '@node-rs/bcrypt';
 
 import { db } from '../db/client.js';
 import { authAccounts, users } from '../db/schema.js';
+import type { App } from '../http/app.js';
+import { request } from './http.js';
 
 /**
  * Test fixtures.
@@ -79,10 +81,10 @@ export async function createPlainUser() {
 
 /** Signs in and returns the bearer token the Expo client would store. */
 export async function signIn(
-	app: { request: (path: string, init?: RequestInit) => Response | Promise<Response> },
+	app: App,
 	credentials: { email: string; password: string },
 ): Promise<string> {
-	const res = await app.request('/auth/sign-in/email', {
+	const res = await request(app, '/auth/sign-in/email', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(credentials),

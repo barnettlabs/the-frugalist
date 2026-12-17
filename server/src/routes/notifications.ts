@@ -1,77 +1,72 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import { Hono } from 'hono';
+import type { FastifyPluginAsync } from 'fastify';
 
 import { db } from '../db/client.js';
 import { notifications } from '../db/schema.js';
 import { serializeRow, serializeRows } from '../db/serialize.js';
-import type { AppEnv } from '../http/app.js';
-import { currentUser, requireAuth } from '../http/auth-middleware.js';
+import { currentUser, protect } from '../http/auth-middleware.js';
 import { findOwned, parseId } from '../http/ownership.js';
+import type { ById } from '../http/types.js';
 
 /** Port of App\Http\Controllers\NotificationController. */
 
-export const notificationRoutes = new Hono<AppEnv>();
+export const notificationRoutes: FastifyPluginAsync = async (app) => {
+	protect(app);
 
-notificationRoutes.use('*', requireAuth);
+	app.get('/', async (request, reply) => {
+		const user = currentUser(request);
 
-notificationRoutes.get('/', async (c) => {
-	const user = currentUser(c);
+		const rows = await db()
+			.select()
+			.from(notifications)
+			.where(eq(notifications.userId, user.id))
+			.orderBy(desc(notifications.createdAt), desc(notifications.id));
 
-	const rows = await db()
-		.select()
-		.from(notifications)
-		.where(eq(notifications.userId, user.id))
-		.orderBy(desc(notifications.createdAt), desc(notifications.id));
-
-	return c.json(serializeRows(rows));
-});
-
-/**
- * Registered before /:id so "read-all" is not parsed as an id.
- *
- * Laravel's router matched on definition order too, and the original declared
- * this route first for the same reason. Hono matches in registration order, so
- * the ordering here is load-bearing rather than stylistic.
- */
-notificationRoutes.post('/read-all', async (c) => {
-	const user = currentUser(c);
-
-	await db()
-		.update(notifications)
-		.set({ readAt: new Date(), updatedAt: new Date() })
-		.where(and(eq(notifications.userId, user.id), isNull(notifications.readAt)));
-
-	return c.json({ message: 'All notifications marked as read.' });
-});
-
-notificationRoutes.get('/:id', async (c) => {
-	const row = await findOwned(notifications, {
-		id: parseId(c.req.param('id')),
-		user: currentUser(c),
-		idColumn: notifications.id,
-		userIdColumn: notifications.userId,
-		onForeign: 'forbidden',
+		return reply.send(serializeRows(rows));
 	});
 
-	return c.json(serializeRow(row));
-});
+	// "read-all" is not at risk of being parsed as an id: Fastify matches a
+	// static segment before a parametric one, whatever order they are declared in.
+	app.post('/read-all', async (request, reply) => {
+		const user = currentUser(request);
 
-notificationRoutes.post('/:id/read', async (c) => {
-	const row = await findOwned(notifications, {
-		id: parseId(c.req.param('id')),
-		user: currentUser(c),
-		idColumn: notifications.id,
-		userIdColumn: notifications.userId,
-		onForeign: 'forbidden',
+		await db()
+			.update(notifications)
+			.set({ readAt: new Date(), updatedAt: new Date() })
+			.where(and(eq(notifications.userId, user.id), isNull(notifications.readAt)));
+
+		return reply.send({ message: 'All notifications marked as read.' });
 	});
 
-	// markAsRead() was idempotent - it set read_at unconditionally - so a second
-	// call refreshes the timestamp rather than erroring.
-	const [updated] = await db()
-		.update(notifications)
-		.set({ readAt: new Date(), updatedAt: new Date() })
-		.where(eq(notifications.id, row.id))
-		.returning();
+	app.get<ById>('/:id', async (request, reply) => {
+		const row = await findOwned(notifications, {
+			id: parseId(request.params.id),
+			user: currentUser(request),
+			idColumn: notifications.id,
+			userIdColumn: notifications.userId,
+			onForeign: 'forbidden',
+		});
 
-	return c.json(serializeRow(updated!));
-});
+		return reply.send(serializeRow(row));
+	});
+
+	app.post<ById>('/:id/read', async (request, reply) => {
+		const row = await findOwned(notifications, {
+			id: parseId(request.params.id),
+			user: currentUser(request),
+			idColumn: notifications.id,
+			userIdColumn: notifications.userId,
+			onForeign: 'forbidden',
+		});
+
+		// markAsRead() was idempotent - it set read_at unconditionally - so a second
+		// call refreshes the timestamp rather than erroring.
+		const [updated] = await db()
+			.update(notifications)
+			.set({ readAt: new Date(), updatedAt: new Date() })
+			.where(eq(notifications.id, row.id))
+			.returning();
+
+		return reply.send(serializeRow(updated!));
+	});
+};

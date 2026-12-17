@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../http/app.js';
+import { request } from '../test/http.js';
 
 /**
  * Endpoint-level tests for the first cutover.
@@ -17,7 +18,7 @@ import { createApp } from '../http/app.js';
 const app = createApp();
 
 const post = (path: string, body: unknown) =>
-	app.request(path, {
+	request(app, path, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(body),
@@ -146,7 +147,7 @@ describe('POST /calculators/finance/compute', () => {
 	});
 
 	it('treats a malformed body as an empty one rather than a parse error', async () => {
-		const res = await app.request('/calculators/finance/compute', {
+		const res = await request(app, '/calculators/finance/compute', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: 'not json',
@@ -246,7 +247,7 @@ describe('every fixture case is servable over HTTP', () => {
 
 describe('unknown routes', () => {
 	it('returns a 404 with a message body', async () => {
-		const res = await app.request('/nope');
+		const res = await request(app, '/nope');
 		expect(res.status).toBe(404);
 		expect((await res.json()) as { message: string }).toHaveProperty('message');
 	});

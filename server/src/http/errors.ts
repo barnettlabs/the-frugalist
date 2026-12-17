@@ -1,6 +1,5 @@
 import { HttpError, validationErrorBody, zodToValidationErrors } from '@frugalist/contracts';
-import type { Context, ErrorHandler, NotFoundHandler } from 'hono';
-import { HTTPException } from 'hono/http-exception';
+import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 
 import { isProduction } from '../config/env.js';
@@ -21,55 +20,62 @@ import { captureError } from '../observability/sentry.js';
  * this is centralised and covered by tests rather than shaped per-handler.
  */
 
-export const errorHandler: ErrorHandler = (err, c) => {
+export function errorHandler(err: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) {
 	if (err instanceof HttpError) {
-		return c.json(err.toBody(), err.status as 400);
+		return reply.code(err.status).send(err.toBody());
 	}
 
-	// A Zod failure that escaped the validator middleware.
+	// A Zod failure that escaped the validate() hook.
 	if (err instanceof ZodError) {
-		return c.json(validationErrorBody(zodToValidationErrors(err.issues)), 422);
+		return reply.code(422).send(validationErrorBody(zodToValidationErrors(err.issues)));
 	}
 
-	if (err instanceof HTTPException) {
-		return c.json({ message: err.message || 'Request failed.' }, err.status);
+	// Fastify's own refusals - a body over the limit, a malformed request line.
+	// They carry the status they should be answered with, and are the client's
+	// doing rather than ours.
+	const status = 'statusCode' in err ? err.statusCode : undefined;
+
+	if (status === 413) {
+		return reply.code(413).send({ message: 'The request body is too large.' });
+	}
+
+	if (status !== undefined && status >= 400 && status < 500) {
+		return reply.code(status).send({ message: err.message || 'Request failed.' });
 	}
 
 	/*
 	 * Anything unrecognised is a bug: log it, report it, and tell the client
 	 * nothing about internals.
 	 *
-	 * Note what is *not* reported - HttpError, ZodError and HTTPException all
-	 * return above. A 422 from a form or a 404 from a bad id is not a defect, and
-	 * reporting them would bury the real failures under routine traffic.
+	 * Note what is *not* reported - HttpError, ZodError and Fastify's 4xx errors
+	 * all return above. A 422 from a form or a 404 from a bad id is not a defect,
+	 * and reporting them would bury the real failures under routine traffic.
 	 */
-	c.get('logger')?.error({ err }, 'unhandled error');
+	request.log.error({ err }, 'unhandled error');
 
 	captureError(err, {
-		requestId: c.get('requestId'),
-		userId: c.get('user')?.id,
-		path: c.req.path,
-		method: c.req.method,
+		requestId: request.id,
+		userId: request.user?.id,
+		path: pathOf(request),
+		method: request.method,
 	});
 
-	return c.json(
-		{
-			message: 'Server Error',
-			...(isProduction() ? {} : { detail: err instanceof Error ? err.message : String(err) }),
-		},
-		500,
-	);
-};
+	return reply.code(500).send({
+		message: 'Server Error',
+		...(isProduction() ? {} : { detail: err instanceof Error ? err.message : String(err) }),
+	});
+}
 
-export const notFoundHandler: NotFoundHandler = (c) =>
-	c.json({ message: `The route ${c.req.method} ${c.req.path} could not be found.` }, 404);
+export function notFoundHandler(request: FastifyRequest, reply: FastifyReply) {
+	return reply
+		.code(404)
+		.send({ message: `The route ${request.method} ${pathOf(request)} could not be found.` });
+}
 
-/**
- * Laravel returned 401 with this body for an unauthenticated API request, and
- * both clients key their "log the user out and redirect" behaviour off it.
- */
-export function unauthenticated(c: Context) {
-	return c.json({ message: 'Unauthenticated.' }, 401);
+/** The request path without its query string. */
+export function pathOf(request: FastifyRequest): string {
+	const end = request.url.indexOf('?');
+	return end === -1 ? request.url : request.url.slice(0, end);
 }
 
 export { HttpError };

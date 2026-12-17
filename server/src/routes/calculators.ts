@@ -4,10 +4,9 @@ import {
 	computeMortgage,
 	humanizeField,
 } from '@frugalist/contracts';
-import { Hono } from 'hono';
+import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
-import type { AppEnv } from '../http/app.js';
 import { validate, validated } from '../http/validate.js';
 
 /**
@@ -156,34 +155,35 @@ const mortgageSchema = z.object({
 	with_schedule: booleanLike('with_schedule'),
 });
 
-export const calculatorRoutes = new Hono<AppEnv>();
+export const calculatorRoutes: FastifyPluginAsync = async (app) => {
 
-calculatorRoutes.post('/finance/compute', validate('json', financeSchema), (c) => {
-	const data = validated<z.infer<typeof financeSchema>>(c, 'json');
-	const inputs = echoInputs(data);
+	app.post('/finance/compute', { preHandler: validate('json', financeSchema) }, (request, reply) => {
+		const data = validated<z.infer<typeof financeSchema>>(request, 'json');
+		const inputs = echoInputs(data);
 
-	return c.json({
-		inputs,
-		computed: computeFinance(inputs, resolveIncludeSchedule(data.with_schedule)),
+		return reply.send({
+			inputs,
+			computed: computeFinance(inputs, resolveIncludeSchedule(data.with_schedule)),
+		});
 	});
-});
 
-calculatorRoutes.post('/lease/compute', validate('json', leaseSchema), (c) => {
-	const data = validated<z.infer<typeof leaseSchema>>(c, 'json');
-	const inputs = echoInputs(data);
+	app.post('/lease/compute', { preHandler: validate('json', leaseSchema) }, (request, reply) => {
+		const data = validated<z.infer<typeof leaseSchema>>(request, 'json');
+		const inputs = echoInputs(data);
 
-	return c.json({
-		inputs,
-		computed: computeLease(inputs, resolveIncludeSchedule(data.with_schedule)),
+		return reply.send({
+			inputs,
+			computed: computeLease(inputs, resolveIncludeSchedule(data.with_schedule)),
+		});
 	});
-});
 
-calculatorRoutes.post('/mortgage/compute', validate('json', mortgageSchema), (c) => {
-	const data = validated<z.infer<typeof mortgageSchema>>(c, 'json');
-	const inputs = echoInputs(data);
+	app.post('/mortgage/compute', { preHandler: validate('json', mortgageSchema) }, (request, reply) => {
+		const data = validated<z.infer<typeof mortgageSchema>>(request, 'json');
+		const inputs = echoInputs(data);
 
-	return c.json({
-		inputs,
-		computed: computeMortgage(inputs, resolveIncludeSchedule(data.with_schedule)),
+		return reply.send({
+			inputs,
+			computed: computeMortgage(inputs, resolveIncludeSchedule(data.with_schedule)),
+		});
 	});
-});
+};

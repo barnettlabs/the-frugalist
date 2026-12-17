@@ -1,5 +1,5 @@
 import { desc, eq } from 'drizzle-orm';
-import { Hono } from 'hono';
+import type { FastifyPluginAsync } from 'fastify';
 
 import { db } from '../db/client.js';
 import {
@@ -10,8 +10,7 @@ import {
 	vehicleLeaseSheets,
 } from '../db/schema.js';
 import { serializeRow, serializeRows } from '../db/serialize.js';
-import type { AppEnv } from '../http/app.js';
-import { currentUser, requireAuth } from '../http/auth-middleware.js';
+import { currentUser, protect } from '../http/auth-middleware.js';
 
 /**
  * Dashboard summary.
@@ -30,85 +29,85 @@ import { currentUser, requireAuth } from '../http/auth-middleware.js';
  * having them.
  */
 
-export const dashboardRoutes = new Hono<AppEnv>();
+export const dashboardRoutes: FastifyPluginAsync = async (app) => {
+	protect(app);
 
-dashboardRoutes.use('*', requireAuth);
+	app.get('/stats', async (request, reply) => {
+		const user = currentUser(request);
+		const d = db();
 
-dashboardRoutes.get('/stats', async (c) => {
-	const user = currentUser(c);
-	const d = db();
+		const [
+			financeCount,
+			leaseCount,
+			mortgageCount,
+			watchCount,
+			recentFinance,
+			recentLease,
+			recentMortgage,
+			recentWatch,
+		] = await Promise.all([
+			d.$count(vehicleFinanceSheets, eq(vehicleFinanceSheets.userId, user.id)),
+			d.$count(vehicleLeaseSheets, eq(vehicleLeaseSheets.userId, user.id)),
+			d.$count(mortgageSheets, eq(mortgageSheets.userId, user.id)),
+			d.$count(trackedProducts, eq(trackedProducts.userId, user.id)),
 
-	const [
-		financeCount,
-		leaseCount,
-		mortgageCount,
-		watchCount,
-		recentFinance,
-		recentLease,
-		recentMortgage,
-		recentWatch,
-	] = await Promise.all([
-		d.$count(vehicleFinanceSheets, eq(vehicleFinanceSheets.userId, user.id)),
-		d.$count(vehicleLeaseSheets, eq(vehicleLeaseSheets.userId, user.id)),
-		d.$count(mortgageSheets, eq(mortgageSheets.userId, user.id)),
-		d.$count(trackedProducts, eq(trackedProducts.userId, user.id)),
+			d
+				.select()
+				.from(vehicleFinanceSheets)
+				.where(eq(vehicleFinanceSheets.userId, user.id))
+				.orderBy(desc(vehicleFinanceSheets.createdAt), desc(vehicleFinanceSheets.id))
+				.limit(3),
 
-		d
-			.select()
-			.from(vehicleFinanceSheets)
-			.where(eq(vehicleFinanceSheets.userId, user.id))
-			.orderBy(desc(vehicleFinanceSheets.createdAt), desc(vehicleFinanceSheets.id))
-			.limit(3),
+			d
+				.select()
+				.from(vehicleLeaseSheets)
+				.where(eq(vehicleLeaseSheets.userId, user.id))
+				.orderBy(desc(vehicleLeaseSheets.createdAt), desc(vehicleLeaseSheets.id))
+				.limit(3),
 
-		d
-			.select()
-			.from(vehicleLeaseSheets)
-			.where(eq(vehicleLeaseSheets.userId, user.id))
-			.orderBy(desc(vehicleLeaseSheets.createdAt), desc(vehicleLeaseSheets.id))
-			.limit(3),
+			d
+				.select()
+				.from(mortgageSheets)
+				.where(eq(mortgageSheets.userId, user.id))
+				.orderBy(desc(mortgageSheets.createdAt), desc(mortgageSheets.id))
+				.limit(3),
 
-		d
-			.select()
-			.from(mortgageSheets)
-			.where(eq(mortgageSheets.userId, user.id))
-			.orderBy(desc(mortgageSheets.createdAt), desc(mortgageSheets.id))
-			.limit(3),
+			// Tracked products carry their retailer, as the original's
+			// with('retailer') eager load did - minus the credential columns the
+			// model kept in $hidden.
+			d
+				.select({
+					product: trackedProducts,
+					retailer: {
+						id: retailers.id,
+						name: retailers.name,
+						slug: retailers.slug,
+						logo_url: retailers.logoUrl,
+						is_active: retailers.isActive,
+						coming_soon: retailers.comingSoon,
+						created_at: retailers.createdAt,
+						updated_at: retailers.updatedAt,
+					},
+				})
+				.from(trackedProducts)
+				.innerJoin(retailers, eq(trackedProducts.retailerId, retailers.id))
+				.where(eq(trackedProducts.userId, user.id))
+				.orderBy(desc(trackedProducts.createdAt), desc(trackedProducts.id))
+				.limit(3),
+		]);
 
-		// Tracked products carry their retailer, as the original's
-		// with('retailer') eager load did - minus the credential columns the
-		// model kept in $hidden.
-		d
-			.select({
-				product: trackedProducts,
-				retailer: {
-					id: retailers.id,
-					name: retailers.name,
-					slug: retailers.slug,
-					logo_url: retailers.logoUrl,
-					is_active: retailers.isActive,
-					coming_soon: retailers.comingSoon,
-					created_at: retailers.createdAt,
-					updated_at: retailers.updatedAt,
-				},
-			})
-			.from(trackedProducts)
-			.innerJoin(retailers, eq(trackedProducts.retailerId, retailers.id))
-			.where(eq(trackedProducts.userId, user.id))
-			.orderBy(desc(trackedProducts.createdAt), desc(trackedProducts.id))
-			.limit(3),
-	]);
-
-	return c.json({
-		finance_sheets_count: Number(financeCount),
-		lease_sheets_count: Number(leaseCount),
-		mortgage_sheets_count: Number(mortgageCount),
-		tracked_products_count: Number(watchCount),
-		recent_finance_sheets: serializeRows(recentFinance),
-		recent_lease_sheets: serializeRows(recentLease),
-		recent_mortgage_sheets: serializeRows(recentMortgage),
-		recent_tracked_products: recentWatch.map((row) => ({
-			...serializeRow(row.product),
-			retailer: serializeRow(row.retailer),
-		})),
+		return reply.send({
+			finance_sheets_count: Number(financeCount),
+			lease_sheets_count: Number(leaseCount),
+			mortgage_sheets_count: Number(mortgageCount),
+			tracked_products_count: Number(watchCount),
+			recent_finance_sheets: serializeRows(recentFinance),
+			recent_lease_sheets: serializeRows(recentLease),
+			recent_mortgage_sheets: serializeRows(recentMortgage),
+			recent_tracked_products: recentWatch.map((row) => ({
+				...serializeRow(row.product),
+				retailer: serializeRow(row.retailer),
+			})),
+		});
 	});
-});
+};

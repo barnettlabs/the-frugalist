@@ -1,11 +1,10 @@
 import { and, eq, gte, sql } from 'drizzle-orm';
-import { Hono } from 'hono';
+import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
 import { db } from '../db/client.js';
 import { aiInvocations } from '../db/schema.js';
-import type { AppEnv } from '../http/app.js';
-import { requireAuth } from '../http/auth-middleware.js';
+import { protect } from '../http/auth-middleware.js';
 import { resolveAgentBySlug, runAgent } from '../services/ai/pipeline.js';
 
 /**
@@ -18,75 +17,66 @@ import { resolveAgentBySlug, runAgent } from '../services/ai/pipeline.js';
  * is 413, and exceeding the per-agent daily limit is 429.
  */
 
-export const aiRoutes = new Hono<AppEnv>();
+export const aiRoutes: FastifyPluginAsync = async (app) => {
+	protect(app);
 
-aiRoutes.use('*', requireAuth);
-
-const runSchema = z.object({
-	context: z.record(z.string(), z.unknown()),
-	context_key: z.union([z.string().max(128), z.null()]).optional(),
-	use_cache: z.union([z.boolean(), z.null()]).optional(),
-});
-
-/** 32KB, as the original's strlen(json_encode($data)) check. */
-const MAX_REQUEST_BYTES = 32 * 1024;
-
-aiRoutes.post('/agents/:slug/run', async (c) => {
-	let body: unknown;
-
-	try {
-		body = await c.req.json();
-	} catch {
-		body = {};
-	}
-
-	const parsed = runSchema.safeParse(body);
-
-	if (!parsed.success) {
-		// This endpoint reports a bare `error` rather than the 422 envelope - the
-		// original validated then returned its own codes, and the deal-grade card
-		// in both clients switches on `error`.
-		return c.json({ error: 'invalid_request' }, 422);
-	}
-
-	if (Buffer.byteLength(JSON.stringify(parsed.data), 'utf8') > MAX_REQUEST_BYTES) {
-		return c.json({ error: 'request_too_large' }, 413);
-	}
-
-	const agent = await resolveAgentBySlug(c.req.param('slug'));
-
-	if (!agent) {
-		return c.json({ error: 'agent_not_found' }, 404);
-	}
-
-	const user = c.get('user')!;
-
-	if (await isOverDailyLimit(user.id, agent.id, agent.rateLimitPerUserDay ?? 0)) {
-		return c.json({ error: 'rate_limit_exceeded' }, 429);
-	}
-
-	const result = await runAgent({
-		agent,
-		context: parsed.data.context,
-		userId: user.id,
-		contextKey: parsed.data.context_key ?? null,
-		useCache: parsed.data.use_cache ?? true,
+	const runSchema = z.object({
+		context: z.record(z.string(), z.unknown()),
+		context_key: z.union([z.string().max(128), z.null()]).optional(),
+		use_cache: z.union([z.boolean(), z.null()]).optional(),
 	});
 
-	if (!result.ok) {
-		// A disabled agent is a configuration state, not an upstream failure.
-		return c.json(
-			{ error: result.code, message: result.message },
-			result.code === 'agent_disabled' ? 503 : 502,
-		);
-	}
+	/** 32KB, as the original's strlen(json_encode($data)) check. */
+	const MAX_REQUEST_BYTES = 32 * 1024;
 
-	return c.json({
-		agent: { slug: agent.slug, version: agent.version },
-		response: result.data,
-		cached: result.cached,
+	app.post<{ Params: { slug: string } }>('/agents/:slug/run', async (request, reply) => {
+		const parsed = runSchema.safeParse(request.body ?? {});
+
+		if (!parsed.success) {
+			// This endpoint reports a bare `error` rather than the 422 envelope - the
+			// original validated then returned its own codes, and the deal-grade card
+			// in both clients switches on `error`.
+			return reply.code(422).send({ error: 'invalid_request' });
+		}
+
+		if (Buffer.byteLength(JSON.stringify(parsed.data), 'utf8') > MAX_REQUEST_BYTES) {
+			return reply.code(413).send({ error: 'request_too_large' });
+		}
+
+		const agent = await resolveAgentBySlug(request.params.slug);
+
+		if (!agent) {
+			return reply.code(404).send({ error: 'agent_not_found' });
+		}
+
+		const user = request.user!;
+
+		if (await isOverDailyLimit(user.id, agent.id, agent.rateLimitPerUserDay ?? 0)) {
+			return reply.code(429).send({ error: 'rate_limit_exceeded' });
+		}
+
+		const result = await runAgent({
+			agent,
+			context: parsed.data.context,
+			userId: user.id,
+			contextKey: parsed.data.context_key ?? null,
+			useCache: parsed.data.use_cache ?? true,
+		});
+
+		if (!result.ok) {
+			// A disabled agent is a configuration state, not an upstream failure.
+			return reply
+				.code(result.code === 'agent_disabled' ? 503 : 502)
+				.send({ error: result.code, message: result.message });
+		}
+
+		return reply.send({
+			agent: { slug: agent.slug, version: agent.version },
+			response: result.data,
+			cached: result.cached,
+		});
 	});
-});
+};
 
 /**
  * Per-user, per-agent daily cap.

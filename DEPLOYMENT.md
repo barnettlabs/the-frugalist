@@ -1,6 +1,6 @@
 # Deployment
 
-The stack is a Hono/Node API, a BullMQ worker, Postgres, Redis and a static Vue
+The stack is a Fastify/Node API, a BullMQ worker, Postgres, Redis and a static Vue
 site. Everything is declared in `render.yaml`, so deploys come from a Render
 Blueprint rather than a shell script.
 

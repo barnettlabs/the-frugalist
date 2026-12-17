@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm';
-import { Hono, type Context } from 'hono';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
-import type { AppEnv } from '../http/app.js';
 import { currentUser, requireAuth } from '../http/auth-middleware.js';
+import { webHeaders } from '../http/web.js';
 import { auth } from '../lib/auth.js';
 import { confirmPassword } from '../lib/password-confirmation.js';
 import { trackEvent } from '../observability/analytics.js';
@@ -31,18 +31,6 @@ import { trackEvent } from '../observability/analytics.js';
  * should have, so it is left as it is.
  */
 
-export const accountRoutes = new Hono<AppEnv>();
-
-/*
- * requireAuth is applied per route, not as a wildcard on the router.
- *
- * This router mounts at the root rather than a prefix of its own, because the two
- * client paths (/profile and /user) sit under different owners. A
- * wildcard middleware here would therefore run for *every* unmatched /*
- * request and answer 401 instead of letting the 404 handler respond - which is
- * both wrong and confusing to debug from a client.
- */
-
 const deleteSchema = z.object({
 	password: z
 		.union([z.string(), z.null()])
@@ -50,17 +38,11 @@ const deleteSchema = z.object({
 		.transform((v) => v ?? undefined),
 });
 
-async function deleteAccount(c: Context<AppEnv>) {
-	const user = currentUser(c);
+async function deleteAccount(request: FastifyRequest, reply: FastifyReply) {
+	const user = currentUser(request);
 
-	let body: { password?: string } = {};
-	try {
-		body = (await c.req.json()) as typeof body;
-	} catch {
-		/* an empty body is allowed - see below */
-	}
-
-	const parsed = deleteSchema.safeParse(body);
+	// An empty body is allowed - see below.
+	const parsed = deleteSchema.safeParse(request.body ?? {});
 	const password = parsed.success ? parsed.data.password : undefined;
 
 	// Only when the account has a password to confirm - see confirmPassword.
@@ -69,7 +51,7 @@ async function deleteAccount(c: Context<AppEnv>) {
 	// Revoke sessions before the row goes, so a token in flight cannot be used
 	// against a half-deleted account.
 	try {
-		await auth().api.revokeSessions({ headers: c.req.raw.headers });
+		await auth().api.revokeSessions({ headers: webHeaders(request) });
 	} catch {
 		// The cascade removes auth_sessions anyway; this is belt and braces.
 	}
@@ -78,8 +60,19 @@ async function deleteAccount(c: Context<AppEnv>) {
 
 	await db().delete(users).where(eq(users.id, user.id));
 
-	return c.json({ message: 'Account deleted successfully.' });
+	return reply.send({ message: 'Account deleted successfully.' });
 }
 
-accountRoutes.delete('/profile', requireAuth, (c) => deleteAccount(c));
-accountRoutes.delete('/user', requireAuth, (c) => deleteAccount(c));
+/*
+ * requireAuth is applied per route, not to the plugin with protect().
+ *
+ * This plugin registers at the root rather than under a prefix of its own,
+ * because the two client paths (/profile and /user) sit under different owners.
+ * protect() also claims the not-found handler for its prefix, and at the root
+ * that would answer 401 to *every* unmatched request instead of letting the 404
+ * handler respond - which is both wrong and confusing to debug from a client.
+ */
+export const accountRoutes: FastifyPluginAsync = async (app) => {
+	app.delete('/profile', { onRequest: requireAuth }, deleteAccount);
+	app.delete('/user', { onRequest: requireAuth }, deleteAccount);
+};

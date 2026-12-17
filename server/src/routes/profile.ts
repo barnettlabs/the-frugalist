@@ -1,12 +1,11 @@
 import { HttpError } from '@frugalist/contracts';
 import { and, eq, ne } from 'drizzle-orm';
-import { Hono } from 'hono';
+import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
 import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
-import type { AppEnv } from '../http/app.js';
-import { currentUser, requireAuth } from '../http/auth-middleware.js';
+import { currentUser, protect } from '../http/auth-middleware.js';
 import { laravelRules as r } from '../http/rules.js';
 import { validate, validated } from '../http/validate.js';
 import { confirmPassword } from '../lib/password-confirmation.js';
@@ -85,70 +84,70 @@ const updateSchema = z.object({
 
 type ProfileUpdate = z.infer<typeof updateSchema>;
 
-export const profileRoutes = new Hono<AppEnv>();
+export const profileRoutes: FastifyPluginAsync = async (app) => {
+	protect(app);
 
-profileRoutes.use('*', requireAuth);
+	app.get('/', async (request, reply) => {
+		const user = currentUser(request);
 
-profileRoutes.get('/', async (c) => {
-	const user = currentUser(c);
+		const [row] = await db().select(profileFields).from(users).where(eq(users.id, user.id)).limit(1);
 
-	const [row] = await db().select(profileFields).from(users).where(eq(users.id, user.id)).limit(1);
+		if (!row) throw HttpError.notFound();
 
-	if (!row) throw HttpError.notFound();
+		return reply.send(row);
+	});
 
-	return c.json(row);
-});
+	app.put('/', { preHandler: validate('json', updateSchema) }, async (request, reply) => {
+		const user = currentUser(request);
+		const data = validated<ProfileUpdate>(request, 'json');
 
-profileRoutes.put('/', validate('json', updateSchema), async (c) => {
-	const user = currentUser(c);
-	const data = validated<ProfileUpdate>(c, 'json');
+		// Zod cannot express `unique:users,email,{id}` - it needs the database. Both
+		// checks return the same 422 envelope Laravel's Rule::unique produced.
+		await assertUnique(users.email, data.email, user.id, 'email');
 
-	// Zod cannot express `unique:users,email,{id}` - it needs the database. Both
-	// checks return the same 422 envelope Laravel's Rule::unique produced.
-	await assertUnique(users.email, data.email, user.id, 'email');
+		if (data.username !== null && data.username !== undefined) {
+			await assertUnique(users.username, data.username, user.id, 'username');
+		}
 
-	if (data.username !== null && data.username !== undefined) {
-		await assertUnique(users.username, data.username, user.id, 'username');
-	}
+		const [existing] = await db()
+			.select({ email: users.email })
+			.from(users)
+			.where(eq(users.id, user.id))
+			.limit(1);
 
-	const [existing] = await db()
-		.select({ email: users.email })
-		.from(users)
-		.where(eq(users.id, user.id))
-		.limit(1);
+		const emailChanged = existing?.email !== data.email;
 
-	const emailChanged = existing?.email !== data.email;
+		/*
+		 * The email is the login identity and where password resets go, so changing
+		 * it is an account takeover in one request for anyone holding a session -
+		 * a stolen token, an unlocked phone. Re-confirming the password closes that.
+		 */
+		if (emailChanged) {
+			await confirmPassword(user.id, data.current_password, 'current_password');
+		}
 
-	/*
-	 * The email is the login identity and where password resets go, so changing
-	 * it is an account takeover in one request for anyone holding a session -
-	 * a stolen token, an unlocked phone. Re-confirming the password closes that.
-	 */
-	if (emailChanged) {
-		await confirmPassword(user.id, data.current_password, 'current_password');
-	}
+		const { current_password: _confirmation, ...fields } = data;
+		const patch: Record<string, unknown> = { updatedAt: new Date() };
 
-	const { current_password: _confirmation, ...fields } = data;
-	const patch: Record<string, unknown> = { updatedAt: new Date() };
+		for (const [key, value] of Object.entries(fields)) {
+			if (value === undefined) continue;
+			patch[key.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase())] = value;
+		}
 
-	for (const [key, value] of Object.entries(fields)) {
-		if (value === undefined) continue;
-		patch[key.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase())] = value;
-	}
+		if (emailChanged) {
+			// isDirty('email') in the original. A new address is unverified until
+			// proven, and re-submitting the same one must not unverify the account.
+			patch.emailVerifiedAt = null;
+			patch.emailVerified = false;
+		}
 
-	if (emailChanged) {
-		// isDirty('email') in the original. A new address is unverified until
-		// proven, and re-submitting the same one must not unverify the account.
-		patch.emailVerifiedAt = null;
-		patch.emailVerified = false;
-	}
+		await db().update(users).set(patch).where(eq(users.id, user.id));
 
-	await db().update(users).set(patch).where(eq(users.id, user.id));
+		const [row] = await db().select(profileFields).from(users).where(eq(users.id, user.id)).limit(1);
 
-	const [row] = await db().select(profileFields).from(users).where(eq(users.id, user.id)).limit(1);
-
-	return c.json(row);
-});
+		return reply.send(row);
+	});
+};
 
 async function assertUnique(
 	column: typeof users.email | typeof users.username,

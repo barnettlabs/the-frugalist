@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../http/app.js';
 import { createLegacyUser } from '../test/factories.js';
+import { request } from '../test/http.js';
 
 /**
  * Origin handling for native clients.
@@ -19,7 +20,7 @@ describe('sign-in origins', () => {
 	it('accepts a request from the web app origin', async () => {
 		const user = await createLegacyUser();
 
-		const res = await app.request('/auth/sign-in/email', {
+		const res = await request(app, '/auth/sign-in/email', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173' },
 			body: JSON.stringify({ email: user.email, password: user.password }),
@@ -31,7 +32,7 @@ describe('sign-in origins', () => {
 	it('accepts a request from the native app scheme', async () => {
 		const user = await createLegacyUser();
 
-		const res = await app.request('/auth/sign-in/email', {
+		const res = await request(app, '/auth/sign-in/email', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', Origin: 'thefrugalist://' },
 			body: JSON.stringify({ email: user.email, password: user.password }),
@@ -43,7 +44,7 @@ describe('sign-in origins', () => {
 	it('accepts a request with no Origin, as a native fetch sends', async () => {
 		const user = await createLegacyUser();
 
-		const res = await app.request('/auth/sign-in/email', {
+		const res = await request(app, '/auth/sign-in/email', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ email: user.email, password: user.password }),
@@ -55,8 +56,8 @@ describe('sign-in origins', () => {
 	/*
 	 * Rejection of an untrusted origin is deliberately not asserted here.
 	 *
-	 * Hono's in-process `app.request()` does not run the same origin middleware
-	 * the network path does, so this case passes in-process regardless of
+	 * An in-process request under the test configuration is not origin-checked
+	 * the way the network path is, so this case passes in-process regardless of
 	 * configuration - it would be a test that cannot fail. Verified over real
 	 * HTTP instead:
 	 *

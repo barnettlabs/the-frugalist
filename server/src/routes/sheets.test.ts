@@ -5,6 +5,7 @@ import { db } from '../db/client.js';
 import { vehicleFinanceSheets, vehicleLeaseSheets } from '../db/schema.js';
 import { createApp } from '../http/app.js';
 import { createLegacyUser, createPlainUser, signIn } from '../test/factories.js';
+import { request } from '../test/http.js';
 
 /**
  * CRUD and, more importantly, ownership.
@@ -28,7 +29,7 @@ let foreignSheetId = 0;
 let foreignLeaseSheetId = 0;
 
 const authed = (path: string, init: RequestInit = {}) =>
-	app.request(path, {
+	request(app, path, {
 		...init,
 		headers: {
 			'Content-Type': 'application/json',
@@ -78,7 +79,7 @@ beforeAll(async () => {
 
 describe('authentication', () => {
 	it('rejects an anonymous request with Unauthenticated', async () => {
-		const res = await app.request('/vehicle-finance-sheets');
+		const res = await request(app, '/vehicle-finance-sheets');
 
 		expect(res.status).toBe(401);
 		expect((await res.json()) as { message: string }).toEqual({ message: 'Unauthenticated.' });

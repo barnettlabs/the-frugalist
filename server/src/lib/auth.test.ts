@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../http/app.js';
 import { createLegacyUser } from '../test/factories.js';
+import { request } from '../test/http.js';
 
 /**
  * Authentication against a real database.
@@ -26,7 +27,7 @@ beforeAll(async () => {
 });
 
 const json = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-	app.request(path, {
+	request(app, path, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', ...headers },
 		body: JSON.stringify(body),
@@ -66,7 +67,7 @@ describe('session resolution', () => {
 	});
 
 	it('resolves a user from a bearer token', async () => {
-		const res = await app.request('/auth/get-session', {
+		const res = await request(app, '/auth/get-session', {
 			headers: { Authorization: `Bearer ${token}` },
 		});
 
@@ -76,7 +77,7 @@ describe('session resolution', () => {
 	});
 
 	it('carries the Laravel columns through as additional fields', async () => {
-		const res = await app.request('/auth/get-session', {
+		const res = await request(app, '/auth/get-session', {
 			headers: { Authorization: `Bearer ${token}` },
 		});
 		const body = (await res.json()) as { user?: Record<string, unknown> } | null;
@@ -89,7 +90,7 @@ describe('session resolution', () => {
 	});
 
 	it('serialises the bigint user id as a string, which the middleware coerces', async () => {
-		const res = await app.request('/auth/get-session', {
+		const res = await request(app, '/auth/get-session', {
 			headers: { Authorization: `Bearer ${token}` },
 		});
 		const body = (await res.json()) as { user?: { id?: unknown } } | null;
@@ -99,7 +100,7 @@ describe('session resolution', () => {
 	});
 
 	it('treats a garbage token as anonymous rather than erroring', async () => {
-		const res = await app.request('/auth/get-session', {
+		const res = await request(app, '/auth/get-session', {
 			headers: { Authorization: 'Bearer not-a-real-token' },
 		});
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../http/app.js';
 import { createLegacyUser } from '../test/factories.js';
+import { request } from '../test/http.js';
 
 /**
  * The auth endpoints both clients call (routes/auth.ts).
@@ -13,7 +14,7 @@ import { createLegacyUser } from '../test/factories.js';
 const app = createApp();
 
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-	app.request(path, {
+	request(app, path, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', ...headers },
 		body: JSON.stringify(body),
@@ -79,7 +80,7 @@ describe('POST /login', () => {
 		const login = await post('/login', { email: user.email, password: user.password });
 		const { token } = (await login.json()) as { token: string };
 
-		const me = await app.request('/user', { headers: { Authorization: `Bearer ${token}` } });
+		const me = await request(app, '/user', { headers: { Authorization: `Bearer ${token}` } });
 
 		expect(me.status).toBe(200);
 		expect(((await me.json()) as { email: string }).email).toBe(user.email);
@@ -183,7 +184,7 @@ describe('POST /forgot-password', () => {
 
 describe('GET /user', () => {
 	it('rejects an anonymous request with Unauthenticated', async () => {
-		const res = await app.request('/user');
+		const res = await request(app, '/user');
 
 		expect(res.status).toBe(401);
 		expect((await res.json()) as { message: string }).toEqual({ message: 'Unauthenticated.' });
@@ -196,7 +197,7 @@ describe('PUT /password', () => {
 		const login = await post('/login', { email: user.email, password: user.password });
 		const { token } = (await login.json()) as { token: string };
 
-		const res = await app.request('/password', {
+		const res = await request(app, '/password', {
 			method: 'PUT',
 			headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
 			body: JSON.stringify({
@@ -220,7 +221,7 @@ describe('PUT /password', () => {
 		const login = await post('/login', { email: user.email, password: user.password });
 		const { token } = (await login.json()) as { token: string };
 
-		const res = await app.request('/password', {
+		const res = await request(app, '/password', {
 			method: 'PUT',
 			headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
 			body: JSON.stringify({ current_password: 'wrong', password: 'a-brand-new-password' }),

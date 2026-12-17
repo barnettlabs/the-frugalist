@@ -1,14 +1,14 @@
 import { HttpError } from '@frugalist/contracts';
 import { desc, eq } from 'drizzle-orm';
-import { Hono, type Context } from 'hono';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z, type ZodRawShape } from 'zod';
 
 import { db } from '../db/client.js';
 import { serializeRow, serializeRows } from '../db/serialize.js';
-import type { AppEnv } from '../http/app.js';
-import { currentUser, requireAuth } from '../http/auth-middleware.js';
+import { currentUser, protect } from '../http/auth-middleware.js';
 import { findOwned, parseId } from '../http/ownership.js';
+import type { ById } from '../http/types.js';
 import { validate, validated } from '../http/validate.js';
 
 /**
@@ -53,7 +53,9 @@ function snakeToCamel(key: string): string {
 	return key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
-export function createSheetResource<T extends PgTable>(options: SheetResourceOptions<T>) {
+export function createSheetResource<T extends PgTable>(
+	options: SheetResourceOptions<T>,
+): FastifyPluginAsync {
 	const passthrough = Object.fromEntries(
 		(options.passthroughStringFields ?? []).map((field) => [
 			field,
@@ -77,80 +79,83 @@ export function createSheetResource<T extends PgTable>(options: SheetResourceOpt
 		return out;
 	}
 
-	const routes = new Hono<AppEnv>();
-
-	routes.use('*', requireAuth);
-
-	routes.get('/', async (c) => {
-		const user = currentUser(c);
-
-		const rows = await db()
-			.select()
-			.from(options.table as PgTable)
-			.where(eq(options.userIdColumn, user.id))
-			.orderBy(desc(options.createdAtColumn), desc(options.idColumn));
-
-		return c.json(serializeRows(rows as Record<string, unknown>[]));
-	});
-
-	routes.post('/', validate('json', schema), async (c) => {
-		const user = currentUser(c);
-		const data = validated<SheetInput>(c, 'json');
-		const now = new Date();
-
-		const [row] = await db()
-			.insert(options.table as PgTable)
-			.values({
-				...presentFields(data),
-				// Ownership from the session, never from the payload.
-				[options.userIdColumn.name === 'user_id' ? 'userId' : options.userIdColumn.name]: user.id,
-				createdAt: now,
-				updatedAt: now,
-			} as never)
-			.returning();
-
-		return c.json(serializeRow(row as Record<string, unknown>), 201);
-	});
-
-	const load = (c: Context<AppEnv>) =>
+	const load = (request: FastifyRequest<ById>) =>
 		findOwned(options.table, {
-			id: parseId(c.req.param('id')),
-			user: currentUser(c),
+			id: parseId(request.params.id),
+			user: currentUser(request),
 			idColumn: options.idColumn,
 			userIdColumn: options.userIdColumn,
 			onForeign: 'forbidden',
 		});
 
-	routes.get('/:id', async (c) =>
-		c.json(serializeRow((await load(c as Context<AppEnv>)) as Record<string, unknown>)),
-	);
+	return async (app) => {
+		protect(app);
 
-	// Laravel's apiResource routed both verbs to update, and the web client sends
-	// PATCH while the app sends PUT. Registering only PUT 404'd every web save.
-	routes.on(['PUT', 'PATCH'], '/:id', validate('json', schema), async (c) => {
-		const existing = (await load(c as unknown as Context<AppEnv>)) as Record<string, unknown>;
-		const data = validated<SheetInput>(c, 'json');
+		app.get('/', async (request, reply) => {
+			const user = currentUser(request);
 
-		const [row] = await db()
-			.update(options.table as PgTable)
-			.set({ ...presentFields(data), updatedAt: new Date() } as never)
-			.where(eq(options.idColumn, existing.id as number))
-			.returning();
+			const rows = await db()
+				.select()
+				.from(options.table as PgTable)
+				.where(eq(options.userIdColumn, user.id))
+				.orderBy(desc(options.createdAtColumn), desc(options.idColumn));
 
-		if (!row) throw HttpError.notFound();
+			return reply.send(serializeRows(rows as Record<string, unknown>[]));
+		});
 
-		return c.json(serializeRow(row as Record<string, unknown>));
-	});
+		app.post('/', { preHandler: validate('json', schema) }, async (request, reply) => {
+			const user = currentUser(request);
+			const data = validated<SheetInput>(request, 'json');
+			const now = new Date();
 
-	routes.delete('/:id', async (c) => {
-		const existing = (await load(c as Context<AppEnv>)) as Record<string, unknown>;
+			const [row] = await db()
+				.insert(options.table as PgTable)
+				.values({
+					...presentFields(data),
+					// Ownership from the session, never from the payload.
+					[options.userIdColumn.name === 'user_id' ? 'userId' : options.userIdColumn.name]: user.id,
+					createdAt: now,
+					updatedAt: now,
+				} as never)
+				.returning();
 
-		await db()
-			.delete(options.table as PgTable)
-			.where(eq(options.idColumn, existing.id as number));
+			return reply.code(201).send(serializeRow(row as Record<string, unknown>));
+		});
 
-		return c.json({ message: 'Sheet deleted successfully' });
-	});
+		app.get<ById>('/:id', async (request, reply) =>
+			reply.send(serializeRow((await load(request)) as Record<string, unknown>)),
+		);
 
-	return routes;
+		// Laravel's apiResource routed both verbs to update, and the web client sends
+		// PATCH while the app sends PUT. Registering only PUT 404'd every web save.
+		app.route<ById>({
+			method: ['PUT', 'PATCH'],
+			url: '/:id',
+			preHandler: validate('json', schema),
+			handler: async (request, reply) => {
+				const existing = (await load(request)) as Record<string, unknown>;
+				const data = validated<SheetInput>(request, 'json');
+
+				const [row] = await db()
+					.update(options.table as PgTable)
+					.set({ ...presentFields(data), updatedAt: new Date() } as never)
+					.where(eq(options.idColumn, existing.id as number))
+					.returning();
+
+				if (!row) throw HttpError.notFound();
+
+				return reply.send(serializeRow(row as Record<string, unknown>));
+			},
+		});
+
+		app.delete<ById>('/:id', async (request, reply) => {
+			const existing = (await load(request)) as Record<string, unknown>;
+
+			await db()
+				.delete(options.table as PgTable)
+				.where(eq(options.idColumn, existing.id as number));
+
+			return reply.send({ message: 'Sheet deleted successfully' });
+		});
+	};
 }

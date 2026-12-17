@@ -14,7 +14,7 @@ import type { AuthUser } from './auth-middleware.js';
  * the guarantee was split across two places, and a controller that forgot its
  * half would happily serve another user's record.
  *
- * In Hono nothing is implicit, which is an opportunity rather than a chore: the
+ * Here nothing is implicit, which is an opportunity rather than a chore: the
  * lookup and the ownership check become one operation that cannot be
  * half-performed. Every route that resolves a user-owned record goes through
  * here.

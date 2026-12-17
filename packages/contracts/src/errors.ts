@@ -8,7 +8,7 @@ import { z } from 'zod';
  * `web/src/api/client.ts` and `app/src/api/common/client.tsx` both read
  * `error.response.data.errors` as a field -> string[] map and surface the first
  * message per field. Changing the shape would break every form in the web app
- * and the mobile app at the same time, so the Hono service reproduces it
+ * and the mobile app at the same time, so the API reproduces it
  * exactly.
  *
  *     HTTP 422

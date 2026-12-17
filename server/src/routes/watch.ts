@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import { Hono, type Context } from 'hono';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { db } from '../db/client.js';
@@ -11,11 +11,11 @@ import {
 	trackedProducts,
 } from '../db/schema.js';
 import { serializeRow, serializeRows } from '../db/serialize.js';
-import type { AppEnv } from '../http/app.js';
-import { currentUser, requireAuth } from '../http/auth-middleware.js';
+import { currentUser, protect } from '../http/auth-middleware.js';
 import { HttpError } from '../http/errors.js';
 import { findOwned, parseId } from '../http/ownership.js';
 import { laravelRules as r } from '../http/rules.js';
+import type { ById } from '../http/types.js';
 import { validate, validated } from '../http/validate.js';
 import { createRetailerClient } from '../services/retailers/factory.js';
 import { hasUsablePrice, type RetailerProduct } from '../services/retailers/types.js';
@@ -99,378 +99,375 @@ const validateSchema = z.object({
 	}),
 });
 
-export const watchRoutes = new Hono<AppEnv>();
+export const watchRoutes: FastifyPluginAsync = async (app) => {
+	protect(app);
 
-watchRoutes.use('*', requireAuth);
-
-/** Loads a retailer, or 422s the way `exists:retailers,id` did. */
-async function requireRetailer(retailerId: number) {
-	const [retailer] = await db()
-		.select()
-		.from(retailers)
-		.where(eq(retailers.id, retailerId))
-		.limit(1);
-
-	if (!retailer) {
-		throw HttpError.field('retailer_id', 'The selected retailer id is invalid.');
-	}
-
-	return retailer;
-}
-
-/** The retailer + history + alerts payload the client renders. */
-async function loadRelations(productId: number) {
-	const [product] = await db()
-		.select({ product: trackedProducts, retailer: retailerPublicColumns })
-		.from(trackedProducts)
-		.innerJoin(retailers, eq(trackedProducts.retailerId, retailers.id))
-		.where(eq(trackedProducts.id, productId))
-		.limit(1);
-
-	if (!product) throw HttpError.notFound();
-
-	const [history, alerts] = await Promise.all([
-		db()
+	/** Loads a retailer, or 422s the way `exists:retailers,id` did. */
+	async function requireRetailer(retailerId: number) {
+		const [retailer] = await db()
 			.select()
-			.from(priceHistory)
-			.where(eq(priceHistory.trackedProductId, productId))
-			.orderBy(desc(priceHistory.checkedAt), desc(priceHistory.id))
-			.limit(50),
-		db()
-			.select()
-			.from(priceAlerts)
-			.where(eq(priceAlerts.trackedProductId, productId))
-			.orderBy(desc(priceAlerts.triggeredAt))
-			.limit(10),
-	]);
+			.from(retailers)
+			.where(eq(retailers.id, retailerId))
+			.limit(1);
 
-	return {
-		...serializeRow(product.product),
-		retailer: serializeRow(product.retailer),
-		price_history: serializeRows(history),
-		price_alerts: serializeRows(alerts),
-	};
-}
+		if (!retailer) {
+			throw HttpError.field('retailer_id', 'The selected retailer id is invalid.');
+		}
 
-watchRoutes.get('/', async (c) => {
-	const user = currentUser(c);
-
-	const rows = await db()
-		.select({ product: trackedProducts, retailer: retailerPublicColumns })
-		.from(trackedProducts)
-		.innerJoin(retailers, eq(trackedProducts.retailerId, retailers.id))
-		.where(and(eq(trackedProducts.userId, user.id), isNull(trackedProducts.deletedAt)))
-		.orderBy(desc(trackedProducts.createdAt), desc(trackedProducts.id));
-
-	// Same credential boundary as the public endpoint - this is a user-facing
-	// route, so it must not carry api_key or api_base_url.
-	const activeRetailers = await db()
-		.select({
-			id: retailers.id,
-			name: retailers.name,
-			slug: retailers.slug,
-			logo_url: retailers.logoUrl,
-			is_active: retailers.isActive,
-			coming_soon: retailers.comingSoon,
-			created_at: retailers.createdAt,
-			updated_at: retailers.updatedAt,
-		})
-		.from(retailers)
-		.where(eq(retailers.isActive, true));
-
-	return c.json({
-		tracked_products: rows.map((row) => ({
-			...serializeRow(row.product),
-			retailer: serializeRow(row.retailer),
-		})),
-		retailers: serializeRows(activeRetailers),
-	});
-});
-
-watchRoutes.post('/validate-product', validate('json', validateSchema), async (c) => {
-	const data = validated<z.infer<typeof validateSchema>>(c, 'json');
-	const retailer = await requireRetailer(Number(data.retailer_id));
-
-	const client = createRetailerClient({
-		id: Number(retailer.id),
-		name: retailer.name,
-		slug: retailer.slug,
-		apiBaseUrl: retailer.apiBaseUrl,
-		apiKey: retailer.apiKey ?? null,
-	});
-
-	const product = await client.getProductDetails(data.sku_upc);
-
-	if (!product) {
-		return c.json({ valid: false, message: 'Product not found or invalid SKU/UPC' }, 404);
+		return retailer;
 	}
 
-	return c.json({ valid: true, product });
-});
+	/** The retailer + history + alerts payload the client renders. */
+	async function loadRelations(productId: number) {
+		const [product] = await db()
+			.select({ product: trackedProducts, retailer: retailerPublicColumns })
+			.from(trackedProducts)
+			.innerJoin(retailers, eq(trackedProducts.retailerId, retailers.id))
+			.where(eq(trackedProducts.id, productId))
+			.limit(1);
 
-watchRoutes.post('/', validate('json', storeSchema), async (c) => {
-	const user = currentUser(c);
-	const data = validated<z.infer<typeof storeSchema>>(c, 'json');
-	const retailerId = Number(data.retailer_id);
+		if (!product) throw HttpError.notFound();
 
-	const retailer = await requireRetailer(retailerId);
-	const watchType = data.watch_type ?? 'price';
+		const [history, alerts] = await Promise.all([
+			db()
+				.select()
+				.from(priceHistory)
+				.where(eq(priceHistory.trackedProductId, productId))
+				.orderBy(desc(priceHistory.checkedAt), desc(priceHistory.id))
+				.limit(50),
+			db()
+				.select()
+				.from(priceAlerts)
+				.where(eq(priceAlerts.trackedProductId, productId))
+				.orderBy(desc(priceAlerts.triggeredAt))
+				.limit(10),
+		]);
 
-	// tracking_start_date carried `after_or_equal:today`.
-	assertStartDateNotPast(data.tracking_start_date);
-
-	const startDate = new Date(data.tracking_start_date);
-
-	if (data.tracking_end_date && data.tracking_end_date <= startDate) {
-		throw HttpError.field(
-			'tracking_end_date',
-			'The tracking end date field must be a date after tracking start date.',
-		);
+		return {
+			...serializeRow(product.product),
+			retailer: serializeRow(product.retailer),
+			price_history: serializeRows(history),
+			price_alerts: serializeRows(alerts),
+		};
 	}
 
-	const [existing] = await db()
-		.select({ id: trackedProducts.id })
-		.from(trackedProducts)
-		.where(
-			and(
-				eq(trackedProducts.userId, user.id),
-				eq(trackedProducts.retailerId, retailerId),
-				eq(trackedProducts.skuUpc, data.sku_upc),
-				eq(trackedProducts.isActive, true),
-				isNull(trackedProducts.deletedAt),
-			),
-		)
-		.limit(1);
+	app.get('/', async (request, reply) => {
+		const user = currentUser(request);
 
-	if (existing) {
-		throw HttpError.field('sku_upc', 'You are already tracking this product.');
-	}
+		const rows = await db()
+			.select({ product: trackedProducts, retailer: retailerPublicColumns })
+			.from(trackedProducts)
+			.innerJoin(retailers, eq(trackedProducts.retailerId, retailers.id))
+			.where(and(eq(trackedProducts.userId, user.id), isNull(trackedProducts.deletedAt)))
+			.orderBy(desc(trackedProducts.createdAt), desc(trackedProducts.id));
 
-	const client = createRetailerClient({
-		id: Number(retailer.id),
-		name: retailer.name,
-		slug: retailer.slug,
-		apiBaseUrl: retailer.apiBaseUrl,
-		apiKey: retailer.apiKey ?? null,
+		// Same credential boundary as the public endpoint - this is a user-facing
+		// route, so it must not carry api_key or api_base_url.
+		const activeRetailers = await db()
+			.select({
+				id: retailers.id,
+				name: retailers.name,
+				slug: retailers.slug,
+				logo_url: retailers.logoUrl,
+				is_active: retailers.isActive,
+				coming_soon: retailers.comingSoon,
+				created_at: retailers.createdAt,
+				updated_at: retailers.updatedAt,
+			})
+			.from(retailers)
+			.where(eq(retailers.isActive, true));
+
+		return reply.send({
+			tracked_products: rows.map((row) => ({
+				...serializeRow(row.product),
+				retailer: serializeRow(row.retailer),
+			})),
+			retailers: serializeRows(activeRetailers),
+		});
 	});
 
-	const product = await client.getProductDetails(data.sku_upc);
+	app.post('/validate-product', { preHandler: validate('json', validateSchema) }, async (request, reply) => {
+		const data = validated<z.infer<typeof validateSchema>>(request, 'json');
+		const retailer = await requireRetailer(Number(data.retailer_id));
 
-	if (!product) {
-		throw HttpError.field('sku_upc', 'Product not found or invalid SKU/UPC');
-	}
+		const client = createRetailerClient({
+			id: Number(retailer.id),
+			name: retailer.name,
+			slug: retailer.slug,
+			apiBaseUrl: retailer.apiBaseUrl,
+			apiKey: retailer.apiKey ?? null,
+		});
 
-	const needsTargetPrice = watchType === 'price' || watchType === 'both';
-	const targetPrice = data.target_price === null ? undefined : data.target_price;
+		const product = await client.getProductDetails(data.sku_upc);
 
-	if (needsTargetPrice) {
-		if (targetPrice === undefined) {
+		if (!product) {
+			return reply.code(404).send({ valid: false, message: 'Product not found or invalid SKU/UPC' });
+		}
+
+		return reply.send({ valid: true, product });
+	});
+
+	app.post('/', { preHandler: validate('json', storeSchema) }, async (request, reply) => {
+		const user = currentUser(request);
+		const data = validated<z.infer<typeof storeSchema>>(request, 'json');
+		const retailerId = Number(data.retailer_id);
+
+		const retailer = await requireRetailer(retailerId);
+		const watchType = data.watch_type ?? 'price';
+
+		// tracking_start_date carried `after_or_equal:today`.
+		assertStartDateNotPast(data.tracking_start_date);
+
+		const startDate = new Date(data.tracking_start_date);
+
+		if (data.tracking_end_date && data.tracking_end_date <= startDate) {
 			throw HttpError.field(
-				'target_price',
-				'Target price is required when watching for price drops',
+				'tracking_end_date',
+				'The tracking end date field must be a date after tracking start date.',
 			);
 		}
 
-		if (targetPrice >= product.current_price) {
-			throw HttpError.field(
-				'target_price',
-				`Target price must be lower than current price ($${product.current_price.toFixed(2)})`,
-			);
+		const [existing] = await db()
+			.select({ id: trackedProducts.id })
+			.from(trackedProducts)
+			.where(
+				and(
+					eq(trackedProducts.userId, user.id),
+					eq(trackedProducts.retailerId, retailerId),
+					eq(trackedProducts.skuUpc, data.sku_upc),
+					eq(trackedProducts.isActive, true),
+					isNull(trackedProducts.deletedAt),
+				),
+			)
+			.limit(1);
+
+		if (existing) {
+			throw HttpError.field('sku_upc', 'You are already tracking this product.');
 		}
-	}
 
-	const now = new Date();
+		const client = createRetailerClient({
+			id: Number(retailer.id),
+			name: retailer.name,
+			slug: retailer.slug,
+			apiBaseUrl: retailer.apiBaseUrl,
+			apiKey: retailer.apiKey ?? null,
+		});
 
-	const [created] = await db()
-		.insert(trackedProducts)
-		.values({
-			// Ownership from the session only.
-			userId: user.id,
-			retailerId,
-			skuUpc: data.sku_upc,
-			productName: product.name,
-			productVariant: product.variant,
-			productDescription: product.description,
-			productImageUrl: product.image_url,
-			retailPrice: writeMoney(product.retail_price),
-			currentPrice: writeMoney(product.current_price),
-			targetPrice: needsTargetPrice ? writeMoney(targetPrice!) : null,
-			watchType,
-			checkInterval: data.check_interval ?? 60,
-			inStock: product.in_stock,
-			notificationMethod: data.notification_methods,
-			trackingStartDate: startDate,
-			trackingEndDate: data.tracking_end_date ?? null,
-			productMetadata: product.metadata,
-			lastCheckedAt: now,
-			isActive: true,
-			createdAt: now,
-			updatedAt: now,
-		})
-		.returning();
+		const product = await client.getProductDetails(data.sku_upc);
 
-	await insertHistory(Number(created!.id), product, now);
+		if (!product) {
+			throw HttpError.field('sku_upc', 'Product not found or invalid SKU/UPC');
+		}
 
-	return c.json(
-		{
+		const needsTargetPrice = watchType === 'price' || watchType === 'both';
+		const targetPrice = data.target_price === null ? undefined : data.target_price;
+
+		if (needsTargetPrice) {
+			if (targetPrice === undefined) {
+				throw HttpError.field(
+					'target_price',
+					'Target price is required when watching for price drops',
+				);
+			}
+
+			if (targetPrice >= product.current_price) {
+				throw HttpError.field(
+					'target_price',
+					`Target price must be lower than current price ($${product.current_price.toFixed(2)})`,
+				);
+			}
+		}
+
+		const now = new Date();
+
+		const [created] = await db()
+			.insert(trackedProducts)
+			.values({
+				// Ownership from the session only.
+				userId: user.id,
+				retailerId,
+				skuUpc: data.sku_upc,
+				productName: product.name,
+				productVariant: product.variant,
+				productDescription: product.description,
+				productImageUrl: product.image_url,
+				retailPrice: writeMoney(product.retail_price),
+				currentPrice: writeMoney(product.current_price),
+				targetPrice: needsTargetPrice ? writeMoney(targetPrice!) : null,
+				watchType,
+				checkInterval: data.check_interval ?? 60,
+				inStock: product.in_stock,
+				notificationMethod: data.notification_methods,
+				trackingStartDate: startDate,
+				trackingEndDate: data.tracking_end_date ?? null,
+				productMetadata: product.metadata,
+				lastCheckedAt: now,
+				isActive: true,
+				createdAt: now,
+				updatedAt: now,
+			})
+			.returning();
+
+		await insertHistory(Number(created!.id), product, now);
+
+		return reply.code(201).send({
 			message: 'Product tracking started successfully!',
 			tracked_product: await loadRelations(Number(created!.id)),
-		},
-		201,
-	);
-});
+		});
+	});
 
-watchRoutes.get('/:id', async (c) => {
-	const row = await loadOwned(c as unknown as Context<AppEnv>);
-	return c.json({ tracked_product: await loadRelations(row.id) });
-});
+	app.get<ById>('/:id', async (request, reply) => {
+		const row = await loadOwned(request);
+		return reply.send({ tracked_product: await loadRelations(row.id) });
+	});
 
-watchRoutes.patch('/:id', validate('json', updateSchema), async (c) => {
-	const row = await loadOwned(c as unknown as Context<AppEnv>);
-	const data = validated<z.infer<typeof updateSchema>>(c, 'json');
+	app.patch<ById>('/:id', { preHandler: validate('json', updateSchema) }, async (request, reply) => {
+		const row = await loadOwned(request);
+		const data = validated<z.infer<typeof updateSchema>>(request, 'json');
 
-	const watchType = data.watch_type ?? row.watchType ?? 'price';
-	const needsTargetPrice = watchType === 'price' || watchType === 'both';
+		const watchType = data.watch_type ?? row.watchType ?? 'price';
+		const needsTargetPrice = watchType === 'price' || watchType === 'both';
 
-	if (needsTargetPrice && data.target_price !== undefined && data.target_price !== null) {
-		const currentPrice = readMoney(row.currentPrice);
+		if (needsTargetPrice && data.target_price !== undefined && data.target_price !== null) {
+			const currentPrice = readMoney(row.currentPrice);
 
-		if (data.target_price >= currentPrice) {
-			throw HttpError.field(
-				'target_price',
-				`Target price must be lower than current price ($${currentPrice.toFixed(2)})`,
-			);
+			if (data.target_price >= currentPrice) {
+				throw HttpError.field(
+					'target_price',
+					`Target price must be lower than current price ($${currentPrice.toFixed(2)})`,
+				);
+			}
 		}
-	}
 
-	// Only the six keys the original's $request->only() allowed.
-	const patch: Record<string, unknown> = { updatedAt: new Date() };
+		// Only the six keys the original's $request->only() allowed.
+		const patch: Record<string, unknown> = { updatedAt: new Date() };
 
-	if (data.target_price !== undefined) {
-		patch.targetPrice = data.target_price === null ? null : writeMoney(data.target_price);
-	}
-	if (data.tracking_end_date !== undefined) patch.trackingEndDate = data.tracking_end_date;
-	if (data.is_active !== undefined) patch.isActive = data.is_active;
-	if (data.watch_type !== undefined && data.watch_type !== null) patch.watchType = data.watch_type;
-	if (data.check_interval !== undefined && data.check_interval !== null) {
-		patch.checkInterval = data.check_interval;
-	}
-	if (data.notification_method !== undefined) {
-		patch.notificationMethod = data.notification_method;
-	}
+		if (data.target_price !== undefined) {
+			patch.targetPrice = data.target_price === null ? null : writeMoney(data.target_price);
+		}
+		if (data.tracking_end_date !== undefined) patch.trackingEndDate = data.tracking_end_date;
+		if (data.is_active !== undefined) patch.isActive = data.is_active;
+		if (data.watch_type !== undefined && data.watch_type !== null) patch.watchType = data.watch_type;
+		if (data.check_interval !== undefined && data.check_interval !== null) {
+			patch.checkInterval = data.check_interval;
+		}
+		if (data.notification_method !== undefined) {
+			patch.notificationMethod = data.notification_method;
+		}
 
-	await db().update(trackedProducts).set(patch).where(eq(trackedProducts.id, row.id));
+		await db().update(trackedProducts).set(patch).where(eq(trackedProducts.id, row.id));
 
-	return c.json({
-		message: 'Tracking settings updated successfully!',
-		tracked_product: await loadRelations(row.id),
-	});
-});
-
-watchRoutes.delete('/:id', async (c) => {
-	const row = await loadOwned(c as unknown as Context<AppEnv>);
-
-	// The model uses SoftDeletes, so this sets deleted_at rather than removing
-	// the row - price history and alerts stay intact.
-	await db()
-		.update(trackedProducts)
-		.set({ deletedAt: new Date(), updatedAt: new Date() })
-		.where(eq(trackedProducts.id, row.id));
-
-	return c.json({ message: 'Product tracking stopped successfully!' });
-});
-
-watchRoutes.post('/:id/refresh', async (c) => {
-	const row = await loadOwned(c as unknown as Context<AppEnv>);
-
-	const [retailer] = await db()
-		.select()
-		.from(retailers)
-		.where(eq(retailers.id, row.retailerId))
-		.limit(1);
-
-	if (!retailer) throw HttpError.notFound();
-
-	const client = createRetailerClient({
-		id: Number(retailer.id),
-		name: retailer.name,
-		slug: retailer.slug,
-		apiBaseUrl: retailer.apiBaseUrl,
-		apiKey: retailer.apiKey ?? null,
+		return reply.send({
+			message: 'Tracking settings updated successfully!',
+			tracked_product: await loadRelations(row.id),
+		});
 	});
 
-	const product = await client.getProductDetails(row.skuUpc);
-	const now = new Date();
+	app.delete<ById>('/:id', async (request, reply) => {
+		const row = await loadOwned(request);
 
-	if (!product) {
-		// The scraper error is persisted so the UI can explain a stale price.
+		// The model uses SoftDeletes, so this sets deleted_at rather than removing
+		// the row - price history and alerts stay intact.
+		await db()
+			.update(trackedProducts)
+			.set({ deletedAt: new Date(), updatedAt: new Date() })
+			.where(eq(trackedProducts.id, row.id));
+
+		return reply.send({ message: 'Product tracking stopped successfully!' });
+	});
+
+	app.post<ById>('/:id/refresh', async (request, reply) => {
+		const row = await loadOwned(request);
+
+		const [retailer] = await db()
+			.select()
+			.from(retailers)
+			.where(eq(retailers.id, row.retailerId))
+			.limit(1);
+
+		if (!retailer) throw HttpError.notFound();
+
+		const client = createRetailerClient({
+			id: Number(retailer.id),
+			name: retailer.name,
+			slug: retailer.slug,
+			apiBaseUrl: retailer.apiBaseUrl,
+			apiKey: retailer.apiKey ?? null,
+		});
+
+		const product = await client.getProductDetails(row.skuUpc);
+		const now = new Date();
+
+		if (!product) {
+			// The scraper error is persisted so the UI can explain a stale price.
+			await db()
+				.update(trackedProducts)
+				.set({
+					lastScraperError: 'Unable to fetch current product data',
+					lastErrorAt: now,
+					updatedAt: now,
+				})
+				.where(eq(trackedProducts.id, row.id));
+
+			return reply.code(400).send({ error: 'Unable to fetch current product data' });
+		}
+
+		const oldPrice = readMoney(row.currentPrice);
+		// An unknown price leaves the stored one alone, so it can never read as a
+		// drop - see hasUsablePrice.
+		const priceKnown = hasUsablePrice(product);
+		const newPrice = priceKnown ? product.current_price : oldPrice;
+		const oldInStock = row.inStock ?? true;
+		const newInStock = product.in_stock;
+
 		await db()
 			.update(trackedProducts)
 			.set({
-				lastScraperError: 'Unable to fetch current product data',
-				lastErrorAt: now,
+				currentPrice: writeMoney(newPrice),
+				inStock: newInStock,
+				productMetadata: product.metadata,
+				lastCheckedAt: now,
+				lastScraperError: priceKnown ? null : 'Retailer returned no price',
+				lastErrorAt: priceKnown ? null : now,
 				updatedAt: now,
 			})
 			.where(eq(trackedProducts.id, row.id));
 
-		return c.json({ error: 'Unable to fetch current product data' }, 400);
-	}
+		if (priceKnown) await insertHistory(row.id, product, now);
 
-	const oldPrice = readMoney(row.currentPrice);
-	// An unknown price leaves the stored one alone, so it can never read as a
-	// drop - see hasUsablePrice.
-	const priceKnown = hasUsablePrice(product);
-	const newPrice = priceKnown ? product.current_price : oldPrice;
-	const oldInStock = row.inStock ?? true;
-	const newInStock = product.in_stock;
+		const watchesPrice = row.watchType === 'price' || row.watchType === 'both';
+		const watchesStock = row.watchType === 'stock' || row.watchType === 'both';
 
-	await db()
-		.update(trackedProducts)
-		.set({
-			currentPrice: writeMoney(newPrice),
-			inStock: newInStock,
-			productMetadata: product.metadata,
-			lastCheckedAt: now,
-			lastScraperError: priceKnown ? null : 'Retailer returned no price',
-			lastErrorAt: priceKnown ? null : now,
-			updatedAt: now,
-		})
-		.where(eq(trackedProducts.id, row.id));
+		/*
+		 * Note this raises the alert row but sends nothing.
+		 *
+		 * That is the original behaviour: a manual refresh records the alert and
+		 * leaves notification_sent false, so the send-alerts job picks it up within
+		 * fifteen minutes. The scheduled price check notifies inline instead. Both
+		 * paths set notification_sent, so nobody is emailed twice.
+		 */
+		if (watchesPrice && newPrice < oldPrice) {
+			const targetPrice = readMoney(row.targetPrice);
+			const alertType = targetPrice && newPrice <= targetPrice ? 'target_reached' : 'price_drop';
 
-	if (priceKnown) await insertHistory(row.id, product, now);
+			await insertAlert(row.id, oldPrice, newPrice, alertType, now);
+		}
 
-	const watchesPrice = row.watchType === 'price' || row.watchType === 'both';
-	const watchesStock = row.watchType === 'stock' || row.watchType === 'both';
+		if (watchesStock && !oldInStock && newInStock) {
+			await insertAlert(row.id, oldPrice, newPrice, 'back_in_stock', now);
+		}
 
-	/*
-	 * Note this raises the alert row but sends nothing.
-	 *
-	 * That is the original behaviour: a manual refresh records the alert and
-	 * leaves notification_sent false, so the send-alerts job picks it up within
-	 * fifteen minutes. The scheduled price check notifies inline instead. Both
-	 * paths set notification_sent, so nobody is emailed twice.
-	 */
-	if (watchesPrice && newPrice < oldPrice) {
-		const targetPrice = readMoney(row.targetPrice);
-		const alertType = targetPrice && newPrice <= targetPrice ? 'target_reached' : 'price_drop';
-
-		await insertAlert(row.id, oldPrice, newPrice, alertType, now);
-	}
-
-	if (watchesStock && !oldInStock && newInStock) {
-		await insertAlert(row.id, oldPrice, newPrice, 'back_in_stock', now);
-	}
-
-	return c.json({
-		message: 'Price updated successfully!',
-		tracked_product: await loadRelations(row.id),
+		return reply.send({
+			message: 'Price updated successfully!',
+			tracked_product: await loadRelations(row.id),
+		});
 	});
-});
+};
 
-async function loadOwned(c: Context<AppEnv>) {
+async function loadOwned(request: FastifyRequest<ById>) {
 	return findOwned(trackedProducts, {
-		id: parseId(c.req.param('id')),
-		user: currentUser(c),
+		id: parseId(request.params.id),
+		user: currentUser(request),
 		idColumn: trackedProducts.id,
 		userIdColumn: trackedProducts.userId,
 		deletedAtColumn: trackedProducts.deletedAt,

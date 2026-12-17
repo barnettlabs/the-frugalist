@@ -5,6 +5,7 @@ import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import type { MailMessage } from '../services/notifications/mail.js';
 import { createLegacyUser } from '../test/factories.js';
+import { request } from '../test/http.js';
 
 /**
  * Password reset and email verification, end to end.
@@ -35,7 +36,7 @@ const { auth } = await import('../lib/auth.js');
 const app = createApp();
 
 const post = (path: string, body: unknown) =>
-	app.request(path, {
+	request(app, path, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(body),
@@ -101,7 +102,7 @@ describe('email verification', () => {
 
 		// The link is the API's verify endpoint, which redirects to the web app.
 		const link = new URL(linkIn(mail!));
-		const visit = await app.request(link.pathname + link.search);
+		const visit = await request(app, link.pathname + link.search);
 		expect(visit.status).toBe(302);
 		expect(visit.headers.get('location')).toBe('http://localhost:5173/dashboard?verified=1');
 
@@ -125,7 +126,7 @@ describe('email verification', () => {
 
 		const [mail] = mailTo(email);
 		const link = new URL(linkIn(mail!));
-		const visit = await app.request(link.pathname + link.search);
+		const visit = await request(app, link.pathname + link.search);
 		expect(visit.status).toBe(302);
 		expect(visit.headers.get('location')).toBe('http://localhost:5173/dashboard?verified=1');
 	});

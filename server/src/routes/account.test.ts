@@ -5,6 +5,7 @@ import { db } from '../db/client.js';
 import { users, vehicleFinanceSheets } from '../db/schema.js';
 import { createApp } from '../http/app.js';
 import { createLegacyUser, signIn } from '../test/factories.js';
+import { request } from '../test/http.js';
 
 /**
  * Account deletion.
@@ -18,7 +19,7 @@ import { createLegacyUser, signIn } from '../test/factories.js';
 const app = createApp();
 
 const del = (path: string, token: string, body?: unknown) =>
-	app.request(path, {
+	request(app, path, {
 		method: 'DELETE',
 		headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -30,7 +31,7 @@ describe('DELETE /profile', () => {
 		const token = await signIn(app, user);
 
 		// Give the account something that must go with it.
-		await app.request('/vehicle-finance-sheets', {
+		await request(app, '/vehicle-finance-sheets', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
 			body: JSON.stringify({ sheet_name: 'Should be deleted' }),
@@ -87,7 +88,7 @@ describe('DELETE /profile', () => {
 	});
 
 	it('rejects an anonymous request', async () => {
-		const res = await app.request('/profile', { method: 'DELETE' });
+		const res = await request(app, '/profile', { method: 'DELETE' });
 		expect(res.status).toBe(401);
 	});
 });
@@ -113,7 +114,7 @@ describe('after deletion', () => {
 
 		await del('/profile', token, { password: user.password });
 
-		const res = await app.request('/user', {
+		const res = await request(app, '/user', {
 			headers: { Authorization: `Bearer ${token}` },
 		});
 

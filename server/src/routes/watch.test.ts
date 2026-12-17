@@ -6,6 +6,7 @@ import { priceAlerts, retailers, trackedProducts } from '../db/schema.js';
 import { createApp } from '../http/app.js';
 import type { RetailerProduct } from '../services/retailers/types.js';
 import { createLegacyUser, signIn } from '../test/factories.js';
+import { request } from '../test/http.js';
 
 /**
  * Creating and updating watches through the route.
@@ -45,7 +46,7 @@ let token = '';
 let retailerId = 0;
 
 const authed = (path: string, init: RequestInit = {}) =>
-	app.request(path, {
+	request(app, path, {
 		...init,
 		headers: {
 			'Content-Type': 'application/json',

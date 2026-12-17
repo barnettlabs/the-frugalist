@@ -1,4 +1,9 @@
-# Laravel → Hono/TypeScript migration
+# Laravel → TypeScript migration
+
+> **Framework note.** The migration below was carried out on Hono, and the phase
+> names keep that history. The HTTP layer was then moved to Fastify before the
+> first deploy - see [Hono → Fastify](#hono--fastify) at the end. Nothing else
+> in the stack changed.
 
 Working document for the backend migration. Status is current as of the last
 commit on `staging`.
@@ -67,7 +72,7 @@ docker run --rm -p 8788:8787 -e DATABASE_URL=... -e REDIS_URL=... \
 
 ```
 packages/contracts/   Zod schemas, calculators, money, datetime — shared with both clients
-server/               Hono API and the BullMQ worker
+server/               Fastify API and the BullMQ worker
 web/                  Vue SPA, unchanged
 app/                  Expo app, unchanged
 tools/                Differential harnesses
@@ -111,9 +116,8 @@ both together so it cannot be half-performed. Every id-addressed route uses it.
 **Native clients send no Origin.** Better Auth rejects untrusted origins, and a
 React Native fetch sends none — mobile sign-in fails with
 `MISSING_OR_NULL_ORIGIN` while the web app works fine. The Expo plugin and the
-app's scheme (`thefrugalist://`) are configured. Note Hono's in-process
-`app.request()` bypasses that middleware, so origin rejection can only be
-verified over real HTTP.
+app's scheme (`thefrugalist://`) are configured. Note an in-process test request
+is not origin-checked, so origin rejection can only be verified over real HTTP.
 
 **Build the container in CI.** Three failures were invisible under `tsx` and
 `vitest`, which transpile on the fly: the pnpm workspace symlink layout must be
@@ -131,8 +135,10 @@ exports pointed at `.ts` source.
 
 2. **OpenAPI generation and typed clients.** The last outstanding item from
    Phase 0, and the whole reason the migration was worth doing — 1,765 LOC of
-   hand-written client types are still hand-maintained. `@hono/zod-openapi` is
-   already a dependency.
+   hand-written client types are still hand-maintained. On Fastify the route to
+   it is `@fastify/swagger` with a Zod type provider; neither is installed yet,
+   and the routes would need their Zod schemas moved from the `validate()` hook
+   into each route's `schema` option.
 
 3. **Not ported, deliberately.** Phone verification, the playground email
    previews and the watch-debug endpoints are admin/development tooling with no
@@ -181,3 +187,43 @@ client is still needed for phone verification, which does work.
 - The calculator parity reference is frozen. Still a valid regression suite, but
   a new case cannot take a Laravel-derived expectation — see the note in
   `parity.test.ts`.
+
+---
+
+## Hono → Fastify
+
+The HTTP layer moved from Hono to Fastify after the migration above was complete
+and before anything was deployed. Only `server/src/http/`, `server/src/routes/`
+and `server/src/server.ts` changed; the worker, jobs, services, schema and the
+contracts package never imported the framework.
+
+The port was checked two ways: the existing suite, with its assertions
+untouched, and a side-by-side run of both servers against one database comparing
+status, body and headers for 91 requests chosen to hit the edges (empty and
+malformed bodies, missing content types, oversized bodies, unknown paths under
+protected prefixes, repeated query keys, CORS preflights, Better Auth
+pass-through).
+
+**Preserved on purpose**, each with a comment at the code that does it:
+
+- An empty or malformed body reads as `{}` and gets the 422 envelope. Fastify's
+  default is a 400.
+- Any content type is read as JSON, as Hono's `c.req.json()` did.
+- A guest gets 401 for *any* path under a protected prefix, existing or not.
+- `X-Request-Id` is echoed, and a caller's value is kept only if it is short and
+  plain.
+- The request log line has the same fields.
+- HSTS stays at 180 days rather than taking helmet's one-year default.
+
+**Different, knowingly:**
+
+- A guest sending an oversized body to a protected route now gets 401, not 413.
+  Auth runs in `onRequest`, before the body is read, so an anonymous caller can
+  no longer make the server buffer a body at all.
+- A trailing slash on a prefixed collection route (`/notifications/`) now
+  resolves, where it was a 404.
+- JSON responses carry `; charset=utf-8` on the content type.
+- CORS preflight headers list their values with `, ` rather than `,`, and no
+  longer send `Vary: Access-Control-Request-Headers`.
+- A JSON `null` body on the agent-preview endpoint is a 422 rather than a 500.
+

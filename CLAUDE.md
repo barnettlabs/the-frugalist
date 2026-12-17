@@ -6,14 +6,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 pnpm workspace monorepo:
 
-- **`server/`** — Hono API and BullMQ worker (TypeScript, Node 24)
+- **`server/`** — Fastify API and BullMQ worker (TypeScript, Node 24)
 - **`packages/contracts/`** — Zod schemas, calculators, money and datetime helpers, shared with both clients
 - **`web/`** — Vue 3 SPA (standalone static site)
 - **`app/`** — React Native / Expo mobile app
 - **`tools/`** — contract-verification scripts
 - **`shared/`** — brand assets
 
-The backend was migrated from Laravel/PHP + MySQL to Hono/TypeScript + Postgres.
+The backend was migrated from Laravel/PHP + MySQL to TypeScript + Postgres - first
+on Hono, then moved to Fastify before it was deployed.
 `MIGRATION.md` records what changed and why; several decisions in the code only
 make sense with that history, and the comments say so where it matters.
 
@@ -99,16 +100,17 @@ script so a broken EAS build fails a PR first.
 
 ### Server (`server/`)
 
-**Stack**: Node 24, Hono, Drizzle (postgres.js), Zod, Better Auth, BullMQ on
+**Stack**: Node 24, Fastify, Drizzle (postgres.js), Zod, Better Auth, BullMQ on
 Valkey, pino, Sentry, PostHog.
 
 ```
 src/
   config/         Zod-validated env, parsed once at boot
   db/             Drizzle client, generated schema, money + serialisation helpers
-  http/           app wiring, error handler, auth middleware, ownership guard,
-                  Laravel-compatible validation rules, paginator
-  routes/         one module per resource
+  http/           app wiring, error handler, auth hooks, ownership guard,
+                  Laravel-compatible validation rules, paginator, and the
+                  Request/Response bridge to Better Auth (web.ts)
+  routes/         one Fastify plugin per resource
   services/       retailers, notifications, AI pipeline
   jobs/           BullMQ queues, the repeatable schedule, job handlers
   observability/  Sentry, PostHog, cron heartbeats
@@ -125,6 +127,14 @@ a bug. Each is explained at the relevant source file.
 - **Errors use the 422 envelope** in `packages/contracts/src/errors.ts`:
   `{ message, errors: { field: [msg] } }`. The top-level `message` is the first
   error plus a count of the rest.
+- **A body that cannot be parsed is an empty body.** The one content-type parser
+  in `http/app.ts` turns an empty or malformed body into `{}` so the route's
+  schema answers with the 422 envelope; Fastify's default would answer 400.
+- **Protected plugins call `protect(app)`**, not `addHook` directly. It also
+  claims the not-found handler for the prefix, so a guest gets 401 for any path
+  under it rather than a 404 that reveals which routes exist.
+- **Read query strings through `queryParam()`.** Fastify turns a repeated key
+  into an array.
 - **Ownership is one operation.** Anything addressed by id resolves through
   `findOwned()`, which does the lookup and the ownership check together so it
   cannot be half-performed.

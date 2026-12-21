@@ -22,14 +22,14 @@ export const aiRoutes = new Hono<AppEnv>();
 
 aiRoutes.use('*', requireAuth);
 
-const runSchema = z.object({
+export const runSchema = z.object({
 	context: z.record(z.string(), z.unknown()),
 	context_key: z.union([z.string().max(128), z.null()]).optional(),
 	use_cache: z.union([z.boolean(), z.null()]).optional(),
 });
 
 /** 32KB, as the original's strlen(json_encode($data)) check. */
-const MAX_REQUEST_BYTES = 32 * 1024;
+export const MAX_REQUEST_BYTES = 32 * 1024;
 
 aiRoutes.post('/agents/:slug/run', async (c) => {
 	let body: unknown;
@@ -95,7 +95,7 @@ aiRoutes.post('/agents/:slug/run', async (c) => {
  * under the app's UTC timezone. A limit of 0 or less means unlimited, which is
  * the default for agents that have never had one set.
  */
-async function isOverDailyLimit(userId: number, agentId: number, limit: number): Promise<boolean> {
+export async function isOverDailyLimit(userId: number, agentId: number, limit: number): Promise<boolean> {
 	if (limit <= 0) return false;
 
 	const startOfDay = new Date();

@@ -39,7 +39,7 @@ adminRoutes.use('*', requireAdmin);
  * this one shows it. Selecting explicitly makes that boundary visible rather
  * than depending on a model-level default.
  */
-const retailerAdminColumns = {
+export const retailerAdminColumns = {
 	id: retailers.id,
 	name: retailers.name,
 	slug: retailers.slug,
@@ -54,7 +54,7 @@ const retailerAdminColumns = {
 	updated_at: retailers.updatedAt,
 };
 
-const retailerStoreSchema = z.object({
+export const retailerStoreSchema = z.object({
 	name: z
 		.string({ message: 'The name field is required.' })
 		.min(1, 'The name field is required.')
@@ -82,7 +82,7 @@ const retailerStoreSchema = z.object({
 	rate_limit_per_hour: z.number().int().min(0).optional(),
 });
 
-const retailerUpdateSchema = retailerStoreSchema.partial();
+export const retailerUpdateSchema = retailerStoreSchema.partial();
 
 adminRoutes.get('/retailers/available-slugs', async (c) => {
 	const registered = availableRetailerSlugs();
@@ -188,7 +188,7 @@ adminRoutes.delete('/retailers/:id', async (c) => {
 	return c.json({ message: 'Retailer deleted.' });
 });
 
-async function assertRetailerUnique(
+export async function assertRetailerUnique(
 	column: PgColumn,
 	value: string,
 	field: string,
@@ -208,7 +208,7 @@ async function assertRetailerUnique(
 
 // ------------------------------------------------------------ announcements
 
-const announcementSchema = z.object({
+export const announcementSchema = z.object({
 	title: z.union([z.string().max(255), z.null()]).optional(),
 	message: z.union([z.string().max(5000), z.null()]).optional(),
 });
@@ -282,7 +282,7 @@ adminRoutes.delete('/announcements/:id', async (c) => {
 
 // -------------------------------------------------------------------- users
 
-const userUpdateSchema = z.object({
+export const userUpdateSchema = z.object({
 	is_admin: z.boolean().optional(),
 	first_name: z.string().max(255).optional(),
 	last_name: z.string().max(255).optional(),
@@ -408,7 +408,7 @@ adminRoutes.patch('/users/:id', validate('json', userUpdateSchema), async (c) =>
 
 const BUG_STATUSES = ['new', 'in_progress', 'resolved', 'closed'] as const;
 
-const bugReportUpdateSchema = z.object({
+export const bugReportUpdateSchema = z.object({
 	status: z.enum(BUG_STATUSES, { message: 'The selected status is invalid.' }),
 });
 

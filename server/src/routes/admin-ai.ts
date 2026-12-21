@@ -44,7 +44,7 @@ adminAiRoutes.use('*', requireAdmin);
 // ---------------------------------------------------------------- providers
 
 /** Never includes api_key - only whether one is set. */
-function presentProvider(row: typeof aiProviders.$inferSelect) {
+export function presentProvider(row: typeof aiProviders.$inferSelect) {
 	return {
 		id: Number(row.id),
 		slug: row.slug,
@@ -62,7 +62,7 @@ function presentProvider(row: typeof aiProviders.$inferSelect) {
 	};
 }
 
-const providerSchema = z.object({
+export const providerSchema = z.object({
 	slug: z
 		.string()
 		.max(64)
@@ -197,13 +197,13 @@ adminAiRoutes.get('/providers/:id/models', async (c) => {
 	return c.json(await listModels(toProviderConfig(row)));
 });
 
-async function loadProvider(id: number) {
+export async function loadProvider(id: number) {
 	const [row] = await db().select().from(aiProviders).where(eq(aiProviders.id, id)).limit(1);
 	if (!row) throw HttpError.notFound();
 	return row;
 }
 
-function toProviderConfig(row: typeof aiProviders.$inferSelect): ProviderConfig {
+export function toProviderConfig(row: typeof aiProviders.$inferSelect): ProviderConfig {
 	return {
 		id: Number(row.id),
 		name: row.name,
@@ -214,14 +214,14 @@ function toProviderConfig(row: typeof aiProviders.$inferSelect): ProviderConfig 
 }
 
 /** Only one provider may be the default. */
-async function clearOtherDefaults(keepId: number): Promise<void> {
+export async function clearOtherDefaults(keepId: number): Promise<void> {
 	await db()
 		.update(aiProviders)
 		.set({ isDefault: false, updatedAt: new Date() })
 		.where(and(eq(aiProviders.isDefault, true), ne(aiProviders.id, keepId)));
 }
 
-async function assertProviderSlugFree(slug: string, ignoreId: number | null): Promise<void> {
+export async function assertProviderSlugFree(slug: string, ignoreId: number | null): Promise<void> {
 	const [clash] = await db()
 		.select({ id: aiProviders.id })
 		.from(aiProviders)
@@ -231,7 +231,7 @@ async function assertProviderSlugFree(slug: string, ignoreId: number | null): Pr
 	if (clash) throw HttpError.field('slug', 'The slug has already been taken.');
 }
 
-function slugify(name: string): string {
+export function slugify(name: string): string {
 	return name
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
@@ -241,7 +241,7 @@ function slugify(name: string): string {
 
 // ------------------------------------------------------------------- agents
 
-const agentSchema = z.object({
+export const agentSchema = z.object({
 	slug: z
 		.string()
 		.max(64)
@@ -458,13 +458,13 @@ adminAiRoutes.post('/agents/:id/preview', async (c) => {
 	});
 });
 
-async function loadAgent(id: number) {
+export async function loadAgent(id: number) {
 	const [row] = await db().select().from(aiAgents).where(eq(aiAgents.id, id)).limit(1);
 	if (!row) throw HttpError.notFound();
 	return row;
 }
 
-async function assertAgentSlugFree(slug: string, ignoreId: number | null): Promise<void> {
+export async function assertAgentSlugFree(slug: string, ignoreId: number | null): Promise<void> {
 	const [clash] = await db()
 		.select({ id: aiAgents.id })
 		.from(aiAgents)
@@ -474,7 +474,7 @@ async function assertAgentSlugFree(slug: string, ignoreId: number | null): Promi
 	if (clash) throw HttpError.field('slug', 'The slug has already been taken.');
 }
 
-async function snapshotAgent(agent: typeof aiAgents.$inferSelect, createdBy: number): Promise<void> {
+export async function snapshotAgent(agent: typeof aiAgents.$inferSelect, createdBy: number): Promise<void> {
 	const now = new Date();
 
 	await db()
@@ -500,7 +500,7 @@ async function snapshotAgent(agent: typeof aiAgents.$inferSelect, createdBy: num
 
 // ------------------------------------------------------------------- routes
 
-const routeSchema = z.object({
+export const routeSchema = z.object({
 	context_key: z.string().max(128),
 	agent_id: z.number(),
 	priority: z.number().int().optional(),
@@ -567,7 +567,7 @@ adminAiRoutes.delete('/routes/:id', async (c) => {
 
 // -------------------------------------------------------------- invocations
 
-const ERROR_STATUSES = ['error', 'invalid_json', 'timeout'];
+export const ERROR_STATUSES = ['error', 'invalid_json', 'timeout'];
 
 adminAiRoutes.get('/invocations', async (c) => {
 	const filters = [];

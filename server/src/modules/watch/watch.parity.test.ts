@@ -80,8 +80,8 @@ describe('watch, Hono against Nest', () => {
 		const { steps } = await expectParity(async ({ asUser, asOther, asGuest, record }) => {
 			const base = { retailer_id: retailerId, notification_methods: ['email'], tracking_start_date: today() };
 			const create = (body: object) => asUser('/watch', { method: 'POST', body: json({ ...base, ...body }) });
-			// Only the rows this scenario made: other test files add retailers and
-			// products of their own to the same database while this runs.
+			// The list reduced to what this scenario made: it also returns every
+			// active retailer, and other test files add their own while this runs.
 			const mine = (body: unknown) => {
 				const list = body as { tracked_products: { sku_upc: string }[]; retailers: { slug: string }[] };
 				return {
@@ -95,7 +95,7 @@ describe('watch, Hono against Nest', () => {
 			await record('guest list', asGuest('/watch'));
 			await record('guest create', asGuest('/watch', { method: 'POST', body: '{}' }));
 			await record('guest unknown path', asGuest('/watch/1/nope'));
-			expect(mine(await record('empty list', asUser('/watch'))).products).toEqual([]);
+			expect(mine(await record('empty list', asUser('/watch'), mine)).products).toEqual([]);
 
 			// validate-product
 			stubProduct.mockResolvedValue(product());
@@ -135,7 +135,7 @@ describe('watch, Hono against Nest', () => {
 				tracked_product: { id: number };
 			};
 
-			const listed = mine(await record('list', asUser('/watch')));
+			const listed = mine(await record('list', asUser('/watch'), mine));
 			expect(listed.products.sort()).toEqual(['A', 'B']);
 			expect(listed.hasRetailer).toBe(true);
 			// The credential boundary: no api_key, api_base_url or api_config.
@@ -174,7 +174,7 @@ describe('watch, Hono against Nest', () => {
 			await record('delete', asUser(`/watch/${id}`, { method: 'DELETE' }));
 			await record('show deleted', asUser(`/watch/${id}`));
 			await record('delete again', asUser(`/watch/${id}`, { method: 'DELETE' }));
-			expect(mine(await record('list after delete', asUser('/watch'))).products).toEqual(['B']);
+			expect(mine(await record('list after delete', asUser('/watch'), mine)).products).toEqual(['B']);
 		});
 
 		expect(steps).toBeGreaterThan(40);

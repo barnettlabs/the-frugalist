@@ -21,8 +21,15 @@ export type ParityClient = {
 	asOther: (path: string, init?: RequestInit) => Promise<Response>;
 	/** A request with no credentials. */
 	asGuest: (path: string, init?: RequestInit) => Promise<Response>;
-	/** Records a response under `label` for comparison, and returns its parsed body. */
-	record: (label: string, response: Response | Promise<Response>) => Promise<unknown>;
+	/**
+	 * Records a response under `label` for comparison, and returns its parsed body.
+	 *
+	 * `pick` reduces the body to the part worth comparing. It is for responses
+	 * that include rows the scenario did not make: test files run at the same
+	 * time against one database, so a list of, say, every active retailer differs
+	 * between the two runs for reasons that have nothing to do with the apps.
+	 */
+	record: (label: string, response: Response | Promise<Response>, pick?: (body: unknown) => unknown) => Promise<unknown>;
 };
 
 type Recorded = { label: string; status: number; body: unknown };
@@ -70,7 +77,7 @@ async function run(app: App, scenario: (client: ParityClient) => Promise<void>, 
 		asUser: as(token),
 		asOther: as(otherToken),
 		asGuest: as(null),
-		record: async (label, response) => {
+		record: async (label, response, pick) => {
 			const res = await response;
 			const text = await res.text();
 
@@ -81,7 +88,7 @@ async function run(app: App, scenario: (client: ParityClient) => Promise<void>, 
 				// Not JSON; compared as text.
 			}
 
-			recorded.push({ label, status: res.status, body: normalize(body, scrub) });
+			recorded.push({ label, status: res.status, body: normalize(pick ? pick(body) : body, scrub) });
 			return body;
 		},
 	});

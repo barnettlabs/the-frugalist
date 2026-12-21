@@ -53,7 +53,8 @@ function snakeToCamel(key: string): string {
 	return key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
-export function createSheetResource<T extends PgTable>(options: SheetResourceOptions<T>) {
+/** The request schema for a sheet resource: its rules plus the unchecked passthrough fields. */
+export function sheetSchema(options: Pick<SheetResourceOptions<PgTable>, 'shape' | 'passthroughStringFields'>) {
 	const passthrough = Object.fromEntries(
 		(options.passthroughStringFields ?? []).map((field) => [
 			field,
@@ -61,21 +62,27 @@ export function createSheetResource<T extends PgTable>(options: SheetResourceOpt
 		]),
 	);
 
-	const schema = z.object({ ...options.shape, ...passthrough });
+	return z.object({ ...options.shape, ...passthrough });
+}
+
+/** Only the keys the request sent, so a PUT does not blank omitted columns. */
+export function presentSheetFields(data: Record<string, unknown>): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+
+	for (const [key, value] of Object.entries(data)) {
+		if (value === undefined) continue;
+		if (IMMUTABLE_KEYS.has(key)) continue;
+		out[snakeToCamel(key)] = value;
+	}
+
+	return out;
+}
+
+export function createSheetResource<T extends PgTable>(options: SheetResourceOptions<T>) {
+	const schema = sheetSchema(options);
 	type SheetInput = z.infer<typeof schema>;
 
-	/** Only the keys the request sent, so a PUT does not blank omitted columns. */
-	function presentFields(data: SheetInput): Record<string, unknown> {
-		const out: Record<string, unknown> = {};
-
-		for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
-			if (value === undefined) continue;
-			if (IMMUTABLE_KEYS.has(key)) continue;
-			out[snakeToCamel(key)] = value;
-		}
-
-		return out;
-	}
+	const presentFields = (data: SheetInput) => presentSheetFields(data as Record<string, unknown>);
 
 	const routes = new Hono<AppEnv>();
 

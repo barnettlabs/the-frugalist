@@ -7,13 +7,14 @@ import { DatabaseModule } from './common/database.module.js';
 import { CalculatorsModule } from './modules/calculators/calculators.module.js';
 import { DevicesModule } from './modules/devices/devices.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { SheetsModule } from './modules/sheets/sheets.module.js';
 
 /**
  * The NestJS API, built up one module at a time beside the Hono app in http/
  * and routes/, which stays the served API until this one answers every route.
  */
 @Module({
-	imports: [DatabaseModule, AuthModule, HealthModule, CalculatorsModule, DevicesModule],
+	imports: [DatabaseModule, AuthModule, HealthModule, CalculatorsModule, DevicesModule, SheetsModule],
 	providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule {}

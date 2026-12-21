@@ -5,6 +5,9 @@ import { ZodError } from 'zod';
 
 import { isProduction } from '../config/env.js';
 import { captureError } from '../observability/sentry.js';
+import { assertAccess } from './auth/access.js';
+import { ProtectedPrefixes } from './auth/protected-prefixes.js';
+import { resolveSession } from './auth/session.js';
 import { pathOf } from './fastify-instance.js';
 
 /**
@@ -27,10 +30,42 @@ import { pathOf } from './fastify-instance.js';
  */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
+	constructor(private readonly protectedPrefixes: ProtectedPrefixes) {}
+
 	catch(err: unknown, host: ArgumentsHost): void {
 		const http = host.switchToHttp();
 		const request = http.getRequest<FastifyRequest>();
 		const reply = http.getResponse<FastifyReply>();
+
+		// No controller claimed the path. Nest raises this itself, with a message
+		// of its own.
+		if (err instanceof NotFoundException && err.message.startsWith('Cannot ')) {
+			void this.unknownPath(request, reply);
+			return;
+		}
+
+		this.respond(err, request, reply);
+	}
+
+	/**
+	 * An unknown path is a 404 naming the route - unless it is under a prefix
+	 * that is closed to the caller, in which case it is answered as the routes
+	 * beside it would be. See ProtectedPrefixes for why.
+	 */
+	private async unknownPath(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+		try {
+			const access = this.protectedPrefixes.match(pathOf(request));
+			if (access) assertAccess(access, await resolveSession(request));
+
+			reply
+				.code(404)
+				.send({ message: `The route ${request.method} ${pathOf(request)} could not be found.` });
+		} catch (err) {
+			this.respond(err, request, reply);
+		}
+	}
+
+	private respond(err: unknown, request: FastifyRequest, reply: FastifyReply): void {
 
 		if (err instanceof HttpError) {
 			reply.code(err.status).send(err.toBody());
@@ -40,15 +75,6 @@ export class ApiExceptionFilter implements ExceptionFilter {
 		// A Zod failure, normally thrown by ZodValidationPipe.
 		if (err instanceof ZodError) {
 			reply.code(422).send(validationErrorBody(zodToValidationErrors(err.issues)));
-			return;
-		}
-
-		// No controller claimed the path. Nest raises this itself, with a message
-		// of its own; the wording here is the one this API has always used.
-		if (err instanceof NotFoundException && err.message.startsWith('Cannot ')) {
-			reply
-				.code(404)
-				.send({ message: `The route ${request.method} ${pathOf(request)} could not be found.` });
 			return;
 		}
 
@@ -81,6 +107,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
 		captureError(err, {
 			requestId: request.id,
+			userId: request.user?.id,
 			path: pathOf(request),
 			method: request.method,
 		});

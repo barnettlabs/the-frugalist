@@ -131,6 +131,10 @@ independent and used by both in place. A module counts as ported when its
 existing route tests pass, assertions unchanged, against the Nest app through
 `test/nest.ts`.
 
+In the Nest app every route requires a signed-in user unless its handler or
+controller is marked `@Public()` (or `@AdminOnly()`); the one global guard in
+`common/auth/` enforces it. Take the user from `@CurrentUser()`.
+
 Nest reads decorator metadata, which esbuild (tsx, Vitest's default) does not
 emit, so the tests and `dev:nest` transform with SWC (`server/.swcrc`). The
 build is still `tsc`.

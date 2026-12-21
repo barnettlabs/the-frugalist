@@ -2,8 +2,10 @@ import { Controller, Get, Inject, Req, Res } from '@nestjs/common';
 import { sql as rawSql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import { Public } from '../../common/auth/access.js';
 import { DATABASE, type Database } from '../../common/database.module.js';
 
+@Public()
 @Controller()
 export class HealthController {
 	constructor(@Inject(DATABASE) private readonly db: Database) {}

@@ -26,7 +26,7 @@ import { validate, validated } from '../http/validate.js';
  * device.
  */
 
-const registerSchema = z.object({
+export const registerSchema = z.object({
 	push_token: z
 		.string({ message: 'The push token field is required.' })
 		.min(1, 'The push token field is required.')
@@ -39,7 +39,7 @@ const registerSchema = z.object({
 		.optional(),
 });
 
-const updateSchema = z.object({
+export const updateSchema = z.object({
 	is_active: z.boolean({ message: 'The is active field must be true or false.' }).optional(),
 	device_name: z
 		.union([z.string().max(255, 'The device name field must not be greater than 255 characters.'), z.null()])

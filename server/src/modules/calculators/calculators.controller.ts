@@ -2,6 +2,7 @@ import { computeFinance, computeLease, computeMortgage } from '@frugalist/contra
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
 import type { z } from 'zod';
 
+import { Public } from '../../common/auth/access.js';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
 // The schemas still live beside the Hono routes, which stay the served API
 // until the Nest version reaches parity. Importing them, rather than copying
@@ -22,6 +23,7 @@ import {
  * The response envelope is `{ inputs, computed }`; why `inputs` echoes only the
  * keys that were sent is explained with the schemas.
  */
+@Public()
 @Controller('calculators')
 export class CalculatorsController {
 	// 200, not Nest's default 201 for POST: these compute and create nothing.

@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import { AppModule } from './app.module.js';
+import { mountBetterAuth } from './common/auth/better-auth.js';
 import { createFastifyInstance } from './common/fastify-instance.js';
 import { NestPinoLogger } from './common/nest-logger.js';
 import { env } from './config/env.js';
@@ -15,11 +16,14 @@ import { env } from './config/env.js';
 export async function createNestApp(): Promise<NestFastifyApplication> {
 	const config = env();
 
+	const instance = createFastifyInstance();
+	mountBetterAuth(instance);
+
 	const app = await NestFactory.create<NestFastifyApplication>(
 		AppModule,
 		// The cast is the adapter's generics, not a real mismatch: it is typed for
 		// the instance it would have built itself.
-		new FastifyAdapter(createFastifyInstance() as never),
+		new FastifyAdapter(instance as never),
 		{
 			// The Fastify instance already has the one parser this API uses.
 			bodyParser: false,

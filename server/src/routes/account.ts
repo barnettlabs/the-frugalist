@@ -43,7 +43,7 @@ export const accountRoutes = new Hono<AppEnv>();
  * both wrong and confusing to debug from a client.
  */
 
-const deleteSchema = z.object({
+export const deleteSchema = z.object({
 	password: z
 		.union([z.string(), z.null()])
 		.optional()

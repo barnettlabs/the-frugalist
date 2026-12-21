@@ -29,7 +29,7 @@ import { confirmPassword } from '../lib/password-confirmation.js';
  * service. Noted in MIGRATION.md.
  */
 
-const profileFields = {
+export const profileFields = {
 	username: users.username,
 	avatar_url: users.avatarUrl,
 	website: users.website,
@@ -63,7 +63,7 @@ const url = (attribute: string, max: number) =>
 			}
 		});
 
-const updateSchema = z.object({
+export const updateSchema = z.object({
 	name: r.nullableString('name', 255),
 	first_name: r.nullableString('first name', 255),
 	last_name: r.nullableString('last name', 255),
@@ -150,7 +150,7 @@ profileRoutes.put('/', validate('json', updateSchema), async (c) => {
 	return c.json(row);
 });
 
-async function assertUnique(
+export async function assertUnique(
 	column: typeof users.email | typeof users.username,
 	value: string,
 	ignoreUserId: number,

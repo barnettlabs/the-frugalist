@@ -33,7 +33,7 @@ import { validate, validated } from '../http/validate.js';
 export const authRoutes = new Hono<AppEnv>();
 
 /** Native clients send no Origin; Better Auth needs a trusted one. */
-const NATIVE_ORIGIN = 'thefrugalist://';
+export const NATIVE_ORIGIN = 'thefrugalist://';
 
 function forward(c: { req: { raw: Request } }, path: string, body: unknown): Promise<Response> {
 	const headers = new Headers(c.req.raw.headers);
@@ -59,7 +59,7 @@ async function userPayload(email: string) {
 	return serializeRow(row);
 }
 
-const loginSchema = z.object({
+export const loginSchema = z.object({
 	email: z.string({ message: 'The email field is required.' }).min(1, 'The email field is required.'),
 	password: z
 		.string({ message: 'The password field is required.' })
@@ -92,7 +92,7 @@ authRoutes.post('/login', validate('json', loginSchema), async (c) => {
 	return out;
 });
 
-const registerSchema = z.object({
+export const registerSchema = z.object({
 	first_name: z
 		.string({ message: 'The first name field is required.' })
 		.min(1, 'The first name field is required.')
@@ -172,7 +172,7 @@ authRoutes.get('/user', async (c) => {
 	return c.json(await userPayload(user.email));
 });
 
-const forgotSchema = z.object({
+export const forgotSchema = z.object({
 	email: z
 		.string({ message: 'The email field is required.' })
 		.min(1, 'The email field is required.')
@@ -203,7 +203,7 @@ authRoutes.post('/forgot-password', validate('json', forgotSchema), async (c) =>
 	return c.json({ message: 'Password reset link sent to your email.' });
 });
 
-const resetSchema = z.object({
+export const resetSchema = z.object({
 	token: z.string({ message: 'The token field is required.' }).min(1, 'The token field is required.'),
 	email: z.string().optional(),
 	password: z
@@ -254,7 +254,7 @@ authRoutes.post('/email/verification-notification', async (c) => {
 	return c.json({ message: 'Verification link sent.' });
 });
 
-const passwordUpdateSchema = z.object({
+export const passwordUpdateSchema = z.object({
 	current_password: z
 		.string({ message: 'The current password field is required.' })
 		.min(1, 'The current password field is required.'),

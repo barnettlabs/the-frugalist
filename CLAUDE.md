@@ -115,6 +115,26 @@ src/
   scripts/        migrator
 ```
 
+### NestJS port (in progress)
+
+The HTTP layer is being moved to NestJS on its Fastify adapter, one module per
+PR, on the `refactor/nestjs` integration branch. Until it answers every route,
+both exist side by side in `server/src`:
+
+- `server.ts`, `http/`, `routes/` - the Hono app. Still the one the container
+  starts.
+- `main.ts`, `create-app.ts`, `app.module.ts`, `common/`, `modules/` - the Nest
+  app. `pnpm dev:nest` runs it from source; `pnpm start:nest` runs the build.
+
+Everything else (`db/`, `services/`, `jobs/`, `lib/`, `config/`) is framework
+independent and used by both in place. A module counts as ported when its
+existing route tests pass, assertions unchanged, against the Nest app through
+`test/nest.ts`.
+
+Nest reads decorator metadata, which esbuild (tsx, Vitest's default) does not
+emit, so the tests and `dev:nest` transform with SWC (`server/.swcrc`). The
+build is still `tsc`.
+
 ### Conventions that are load-bearing
 
 These are not style preferences — breaking any of them breaks a client or hides

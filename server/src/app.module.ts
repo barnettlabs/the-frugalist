@@ -14,6 +14,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ProfileModule } from './modules/profile/profile.module.js';
 import { PublicModule } from './modules/public/public.module.js';
 import { SheetsModule } from './modules/sheets/sheets.module.js';
+import { WatchModule } from './modules/watch/watch.module.js';
 
 /**
  * The NestJS API, built up one module at a time beside the Hono app in http/
@@ -22,7 +23,7 @@ import { SheetsModule } from './modules/sheets/sheets.module.js';
 @Module({
 	imports: [DatabaseModule, AuthModule, HealthModule, CalculatorsModule, DevicesModule, SheetsModule,
 		AuthEndpointsModule, AccountModule, ProfileModule,
-		NotificationsModule, DashboardModule, PublicModule],
+		NotificationsModule, DashboardModule, PublicModule, WatchModule],
 	providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule {}

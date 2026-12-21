@@ -31,7 +31,7 @@ import {
 	toProviderConfig,
 } from '../../routes/admin-ai.js';
 import { listModels, ping } from '../../services/ai/client.js';
-import { runAgent } from '../../services/ai/pipeline.js';
+import { AgentService } from '../ai/agent.service.js';
 
 /**
  * Admin AI surface: providers, agents, routes and the invocation log.
@@ -55,6 +55,8 @@ import { runAgent } from '../../services/ai/pipeline.js';
 @AdminOnly()
 @Controller('admin/ai')
 export class AdminAiController {
+	constructor(private readonly agents: AgentService) {}
+
 	@Get('providers')
 	async getProviders() {
 		const rows = await db().select().from(aiProviders).orderBy(desc(aiProviders.isDefault), aiProviders.name);
@@ -407,7 +409,7 @@ export class AdminAiController {
 
 		// Preview defaults to *not* caching, so an operator iterating on a prompt
 		// sees fresh output rather than their first attempt.
-		const result = await runAgent({
+		const result = await this.agents.runAgent({
 			agent,
 			context: body.context,
 			userId: user.id,

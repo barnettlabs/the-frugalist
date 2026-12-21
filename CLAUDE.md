@@ -135,6 +135,11 @@ In the Nest app every route requires a signed-in user unless its handler or
 controller is marked `@Public()` (or `@AdminOnly()`); the one global guard in
 `common/auth/` enforces it. Take the user from `@CurrentUser()`.
 
+Agent and LLM logic stays plain TypeScript with no NestJS imports:
+`services/ai/pipeline.ts` takes a database handle and an LLM client
+(`createAgentPipeline({ db, llm })`), and `modules/ai/agent.service.ts` is the
+thin injectable around it. New agent work follows the same split.
+
 Nest reads decorator metadata, which esbuild (tsx, Vitest's default) does not
 emit, so the tests and `dev:nest` transform with SWC (`server/.swcrc`). The
 build is still `tsc`.

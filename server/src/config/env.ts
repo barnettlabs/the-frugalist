@@ -73,6 +73,25 @@ const envSchema = z.object({
 	POSTHOG_KEY: z.string().optional(),
 	POSTHOG_HOST: z.string().default('https://us.i.posthog.com'),
 
+	/*
+	 * Where the model gateway and file storage live. Named for what the code
+	 * talks to, not for who hosts it, so moving host is a change of values.
+	 *
+	 * LITELLM_BASE_URL is the OpenAI-compatible gateway. AI providers are rows in
+	 * ai_providers, each with its own base URL; the seed gives the default
+	 * provider this one, and an operator can add others in the admin UI.
+	 *
+	 * S3_* describe an S3-compatible bucket (Cloudflare R2 in production). Nothing
+	 * stores files yet, so they are optional and unused; they are declared now so
+	 * the first feature that does has one agreed set of names to read.
+	 */
+	LITELLM_BASE_URL: z.string().url().optional(),
+	S3_ENDPOINT: z.string().url().optional(),
+	S3_REGION: z.string().default('auto'),
+	S3_BUCKET: z.string().optional(),
+	S3_ACCESS_KEY_ID: z.string().optional(),
+	S3_SECRET_ACCESS_KEY: z.string().optional(),
+
 	// One heartbeat monitor per scheduled job, so a working price check and a
 	// broken notification run cannot look identical. See observability/heartbeat.ts.
 	HEARTBEAT_PRICE_CHECK_URL: z.string().url().optional(),

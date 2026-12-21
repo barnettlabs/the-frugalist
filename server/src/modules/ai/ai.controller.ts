@@ -6,7 +6,7 @@ import type { AuthUser } from '../../common/auth/session.js';
 // Imported rather than copied while the Hono routes still exist - see the note
 // in calculators.controller.ts.
 import { isOverDailyLimit, MAX_REQUEST_BYTES, runSchema } from '../../routes/ai.js';
-import { resolveAgentBySlug, runAgent } from '../../services/ai/pipeline.js';
+import { AgentService } from './agent.service.js';
 
 /**
  * User-facing agent invocation.
@@ -19,6 +19,8 @@ import { resolveAgentBySlug, runAgent } from '../../services/ai/pipeline.js';
  */
 @Controller('ai')
 export class AiController {
+	constructor(private readonly agents: AgentService) {}
+
 	@Post('agents/:slug/run')
 	@HttpCode(200)
 	async run(
@@ -43,7 +45,7 @@ export class AiController {
 			return { error: 'request_too_large' };
 		}
 
-		const agent = await resolveAgentBySlug(slug);
+		const agent = await this.agents.resolveAgentBySlug(slug);
 
 		if (!agent) {
 			reply.code(404);
@@ -55,7 +57,7 @@ export class AiController {
 			return { error: 'rate_limit_exceeded' };
 		}
 
-		const result = await runAgent({
+		const result = await this.agents.runAgent({
 			agent,
 			context: parsed.data.context,
 			userId: user.id,

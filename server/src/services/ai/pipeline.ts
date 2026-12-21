@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { and, desc, eq, sql } from 'drizzle-orm';
 
-import { db } from '../../db/client.js';
+import { db, type Database } from '../../db/client.js';
 import {
 	aiAgentRoutes,
 	aiAgents,
@@ -52,14 +52,48 @@ export type InvocationError = {
 
 export type InvocationResult = InvocationOk | InvocationError;
 
-export async function resolveAgentBySlug(slug: string): Promise<AgentRecord | null> {
-	const [row] = await db().select().from(aiAgents).where(eq(aiAgents.slug, slug)).limit(1);
+/** The one call the pipeline makes to a model. services/ai/client.ts is the real one. */
+export type LlmClient = { chat: typeof chat };
+
+/**
+ * Everything the pipeline reaches outside itself: a database handle and an LLM
+ * client.
+ *
+ * Passed in rather than imported so this file stays plain TypeScript with no
+ * framework in it - a test hands it a stub client, the NestJS AgentService
+ * hands it the injected ones, and a script or job can hand it its own. Each
+ * function takes the pair as an optional last argument and falls back to the
+ * process-wide database and the real client, which is what the Hono routes use.
+ */
+export type AgentPipelineDeps = { db: Database; llm: LlmClient };
+
+const defaultDeps = (): AgentPipelineDeps => ({ db: db(), llm: { chat } });
+
+/** The pipeline bound to one set of dependencies. */
+export function createAgentPipeline(deps: AgentPipelineDeps) {
+	return {
+		resolveAgentBySlug: (slug: string) => resolveAgentBySlug(slug, deps),
+		resolveAgentByContextKey: (contextKey: string) => resolveAgentByContextKey(contextKey, deps),
+		runAgent: (options: Parameters<typeof runAgent>[0]) => runAgent(options, deps),
+	};
+}
+
+export type AgentPipeline = ReturnType<typeof createAgentPipeline>;
+
+export async function resolveAgentBySlug(
+	slug: string,
+	deps: AgentPipelineDeps = defaultDeps(),
+): Promise<AgentRecord | null> {
+	const [row] = await deps.db.select().from(aiAgents).where(eq(aiAgents.slug, slug)).limit(1);
 	return row ?? null;
 }
 
 /** Highest-priority enabled route for a context key. */
-export async function resolveAgentByContextKey(contextKey: string): Promise<AgentRecord | null> {
-	const [row] = await db()
+export async function resolveAgentByContextKey(
+	contextKey: string,
+	deps: AgentPipelineDeps = defaultDeps(),
+): Promise<AgentRecord | null> {
+	const [row] = await deps.db
 		.select({ agent: aiAgents })
 		.from(aiAgentRoutes)
 		.innerJoin(aiAgents, eq(aiAgentRoutes.agentId, aiAgents.id))
@@ -76,7 +110,7 @@ export async function runAgent(options: {
 	userId?: number | null;
 	contextKey?: string | null;
 	useCache?: boolean;
-}): Promise<InvocationResult> {
+}, deps: AgentPipelineDeps = defaultDeps()): Promise<InvocationResult> {
 	const { agent, context } = options;
 	const useCache = options.useCache ?? true;
 	const userId = options.userId ?? null;
@@ -90,7 +124,7 @@ export async function runAgent(options: {
 	// deleting a provider leaves its agents pointing at nothing. That is the same
 	// "no enabled provider" case as a disabled one.
 	const [providerRow] = agent.providerId
-		? await db().select().from(aiProviders).where(eq(aiProviders.id, agent.providerId)).limit(1)
+		? await deps.db.select().from(aiProviders).where(eq(aiProviders.id, agent.providerId)).limit(1)
 		: [];
 
 	if (!providerRow || !providerRow.enabled) {
@@ -119,14 +153,14 @@ export async function runAgent(options: {
 	const messages = buildMessages(agent, context);
 
 	if (useCache) {
-		const [hit] = await db()
+		const [hit] = await deps.db
 			.select()
 			.from(aiInvocationCache)
 			.where(eq(aiInvocationCache.cacheKey, cacheKey))
 			.limit(1);
 
 		if (hit) {
-			await db()
+			await deps.db
 				.update(aiInvocationCache)
 				// No updated_at on this table - it tracks last_hit_at instead.
 				.set({
@@ -153,7 +187,7 @@ export async function runAgent(options: {
 				completionTokens: null,
 				cached: true,
 				rawBody: null,
-			});
+			}, deps);
 
 			reportGeneration({
 				agent,
@@ -180,7 +214,7 @@ export async function runAgent(options: {
 		responseFormat: agent.responseFormat === 'json_object' ? { type: 'json_object' } : null,
 	};
 
-	let result = await chat(provider, messages, options_);
+	let result = await deps.llm.chat(provider, messages, options_);
 
 	if (!result.success) {
 		await logInvocation({
@@ -199,7 +233,7 @@ export async function runAgent(options: {
 			completionTokens: null,
 			cached: false,
 			rawBody: result.rawBody,
-		});
+		}, deps);
 
 		reportGeneration({
 			agent,
@@ -244,7 +278,7 @@ export async function runAgent(options: {
 			},
 		];
 
-		const retry = await chat(provider, retryMessages, options_);
+		const retry = await deps.llm.chat(provider, retryMessages, options_);
 
 		if (retry.success) {
 			const retried = parseAndValidate(retry.content, agent);
@@ -271,7 +305,7 @@ export async function runAgent(options: {
 			completionTokens: result.completionTokens,
 			cached: false,
 			rawBody: result.rawBody,
-		});
+		}, deps);
 
 		reportGeneration({
 			agent,
@@ -299,7 +333,7 @@ export async function runAgent(options: {
 	if (useCache) {
 		const now = new Date();
 
-		await db()
+		await deps.db
 			.insert(aiInvocationCache)
 			.values({
 				cacheKey,
@@ -333,7 +367,7 @@ export async function runAgent(options: {
 		completionTokens: result.completionTokens,
 		cached: false,
 		rawBody: null,
-	});
+	}, deps);
 
 	reportGeneration({
 		agent,
@@ -495,10 +529,10 @@ async function logInvocation(input: {
 	completionTokens: number | null;
 	cached: boolean;
 	rawBody: string | null;
-}): Promise<void> {
+}, deps: AgentPipelineDeps): Promise<void> {
 	const now = new Date();
 
-	await db()
+	await deps.db
 		.insert(aiInvocations)
 		.values({
 			userId: input.userId,

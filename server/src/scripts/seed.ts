@@ -209,7 +209,9 @@ async function seedAi(): Promise<void> {
 					.values({
 						slug: 'local-llm',
 						name: 'Local LLM (OpenAI-compatible)',
-						baseUrl: process.env.AI_BASE_URL ?? 'http://localhost:8080/v1',
+						// LITELLM_BASE_URL is the name going forward; AI_BASE_URL is what this
+						// read before and still works.
+						baseUrl: process.env.LITELLM_BASE_URL ?? process.env.AI_BASE_URL ?? 'http://localhost:8080/v1',
 						apiKey: process.env.AI_API_KEY ?? null,
 						defaultModel: process.env.AI_DEFAULT_MODEL ?? 'qwen2.5-7b-instruct',
 						enabled: true,

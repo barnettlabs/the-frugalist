@@ -21,6 +21,7 @@ const app = createApp();
 
 let token = '';
 let adminToken = '';
+let adminId = 0;
 let userId = 0;
 let userPassword = '';
 let otherUserId = 0;
@@ -45,6 +46,7 @@ beforeAll(async () => {
 	token = await signIn(app, user);
 
 	const admin = await createLegacyUser({ isAdmin: true });
+	adminId = admin.id;
 	adminToken = await signIn(app, admin);
 
 	otherUserId = (await createPlainUser()).id;
@@ -506,12 +508,10 @@ describe('admin users', () => {
 	});
 
 	it('refuses to let an admin remove their own admin access', async () => {
-		const me = (await (await asAdmin('/admin/users')).json()) as {
-			users: { data: { id: number; is_admin: boolean }[] };
-		};
-		const self = me.users.data.find((u) => u.is_admin);
-
-		const res = await asAdmin(`/admin/users/${self!.id}`, {
+		// Addressed by the id this file created, not "the first admin in the
+		// list": other test files create admins too and run at the same time, so
+		// the first one listed is not reliably the caller.
+		const res = await asAdmin(`/admin/users/${adminId}`, {
 			method: 'PATCH',
 			body: JSON.stringify({ is_admin: false }),
 		});

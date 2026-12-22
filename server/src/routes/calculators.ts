@@ -92,7 +92,7 @@ const booleanLike = (field: string) =>
  * a difference that would silently flip the default for any client sending the
  * string form.
  */
-function resolveIncludeSchedule(value: unknown): boolean {
+export function resolveIncludeSchedule(value: unknown): boolean {
 	if (value === null || value === undefined) return true;
 	if (typeof value === 'boolean') return value;
 	if (typeof value === 'number') return value !== 0;
@@ -109,12 +109,12 @@ function resolveIncludeSchedule(value: unknown): boolean {
  * field actually means. Both clients read it with property access, for which the
  * two are indistinguishable, so nothing observable changes.
  */
-function echoInputs<T extends Record<string, unknown>>(data: T): Omit<T, 'with_schedule'> {
+export function echoInputs<T extends Record<string, unknown>>(data: T): Omit<T, 'with_schedule'> {
 	const { with_schedule: _ignored, ...rest } = data;
 	return rest;
 }
 
-const financeSchema = z.object({
+export const financeSchema = z.object({
 	msrp: numericLike('msrp'),
 	fees: numericLike('fees'),
 	discounts: numericLike('discounts'),
@@ -127,7 +127,7 @@ const financeSchema = z.object({
 	with_schedule: booleanLike('with_schedule'),
 });
 
-const leaseSchema = z.object({
+export const leaseSchema = z.object({
 	msrp: numericLike('msrp'),
 	dealer_contribution: numericLike('dealer_contribution'),
 	trade_in: numericLike('trade_in'),
@@ -143,7 +143,7 @@ const leaseSchema = z.object({
 	with_schedule: booleanLike('with_schedule'),
 });
 
-const mortgageSchema = z.object({
+export const mortgageSchema = z.object({
 	property_value: numericLike('property_value'),
 	down_payment: numericLike('down_payment'),
 	interest_rate: numericLike('interest_rate'),

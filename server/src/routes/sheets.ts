@@ -37,7 +37,7 @@ const VEHICLE_PASSTHROUGH = [
 	'notes',
 ] as const;
 
-export const financeSheetRoutes = createSheetResource({
+export const financeSheetOptions = {
 	table: vehicleFinanceSheets,
 	idColumn: vehicleFinanceSheets.id,
 	userIdColumn: vehicleFinanceSheets.userId,
@@ -55,9 +55,11 @@ export const financeSheetRoutes = createSheetResource({
 		finance_term: r.nullableInteger('finance term', { min: 1, max: 120 }),
 		extra_payments_json: r.nullableString('extra payments json'),
 	},
-});
+};
 
-export const leaseSheetRoutes = createSheetResource({
+export const financeSheetRoutes = createSheetResource(financeSheetOptions);
+
+export const leaseSheetOptions = {
 	table: vehicleLeaseSheets,
 	idColumn: vehicleLeaseSheets.id,
 	userIdColumn: vehicleLeaseSheets.userId,
@@ -78,9 +80,11 @@ export const leaseSheetRoutes = createSheetResource({
 		residual_percent: r.nullableNumeric('residual percent', { min: 0, max: 100 }),
 		lease_term: r.nullableInteger('lease term', { min: 1, max: 120 }),
 	},
-});
+};
 
-export const mortgageSheetRoutes = createSheetResource({
+export const leaseSheetRoutes = createSheetResource(leaseSheetOptions);
+
+export const mortgageSheetOptions = {
 	table: mortgageSheets,
 	idColumn: mortgageSheets.id,
 	userIdColumn: mortgageSheets.userId,
@@ -105,4 +109,6 @@ export const mortgageSheetRoutes = createSheetResource({
 		contact_phone: r.nullableString('contact phone', 255),
 		notes: z.union([z.string(), z.null()]).optional(),
 	},
-});
+};
+
+export const mortgageSheetRoutes = createSheetResource(mortgageSheetOptions);

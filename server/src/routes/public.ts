@@ -58,7 +58,7 @@ publicRoutes.get('/announcements/:id', async (c) => {
  * reading the handler rather than something inherited from a model two files
  * away.
  */
-const retailerPublicColumns = {
+export const retailerPublicColumns = {
 	id: retailers.id,
 	name: retailers.name,
 	slug: retailers.slug,
@@ -88,7 +88,7 @@ publicRoutes.get('/retailers', async (c) => {
  * user_id is nullable: the original used Auth::id(), which is null for a guest,
  * so anonymous reports were allowed and still are.
  */
-const bugReportSchema = z.object({
+export const bugReportSchema = z.object({
 	subject: z
 		.string({ message: 'The subject field is required.' })
 		.min(1, 'The subject field is required.')

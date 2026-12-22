@@ -7,9 +7,12 @@ import { DatabaseModule } from './common/database.module.js';
 import { AccountModule } from './modules/account/account.module.js';
 import { AuthEndpointsModule } from './modules/auth/auth.module.js';
 import { CalculatorsModule } from './modules/calculators/calculators.module.js';
+import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { DevicesModule } from './modules/devices/devices.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { ProfileModule } from './modules/profile/profile.module.js';
+import { PublicModule } from './modules/public/public.module.js';
 import { SheetsModule } from './modules/sheets/sheets.module.js';
 
 /**
@@ -18,7 +21,8 @@ import { SheetsModule } from './modules/sheets/sheets.module.js';
  */
 @Module({
 	imports: [DatabaseModule, AuthModule, HealthModule, CalculatorsModule, DevicesModule, SheetsModule,
-		AuthEndpointsModule, AccountModule, ProfileModule],
+		AuthEndpointsModule, AccountModule, ProfileModule,
+		NotificationsModule, DashboardModule, PublicModule],
 	providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule {}

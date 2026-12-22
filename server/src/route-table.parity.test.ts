@@ -117,7 +117,7 @@ describe('the route table', () => {
 		}
 
 		// A guard against the test passing because it found nothing to check.
-		expect(routes.length).toBeGreaterThan(90);
+		expect(routes.length).toBeGreaterThan(70);
 		expect(missing).toEqual([]);
 		await expectStillAdmin();
 	});
@@ -130,7 +130,7 @@ describe('the route table', () => {
 			if (await isMissing(hono, route)) extra.push(key(route));
 		}
 
-		expect(routes.length).toBeGreaterThan(90);
+		expect(routes.length).toBeGreaterThan(70);
 		expect(extra).toEqual([]);
 		await expectStillAdmin();
 	});

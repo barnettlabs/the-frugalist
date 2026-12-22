@@ -19,6 +19,8 @@ export type ParityClient = {
 	asUser: (path: string, init?: RequestInit) => Promise<Response>;
 	/** A request as a second user, for ownership checks. */
 	asOther: (path: string, init?: RequestInit) => Promise<Response>;
+	/** A request as an admin. */
+	asAdmin: (path: string, init?: RequestInit) => Promise<Response>;
 	/** A request with no credentials. */
 	asGuest: (path: string, init?: RequestInit) => Promise<Response>;
 	/**
@@ -46,7 +48,8 @@ function normalize(value: unknown, scrub: RegExp | undefined, key = ''): unknown
 		return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, normalize(v, scrub, k)]));
 	}
 
-	if (value !== null && (key === 'id' || key.endsWith('_id'))) return '<id>';
+	// created_by and the like hold a user id too.
+	if (value !== null && (key === 'id' || key.endsWith('_id') || key.endsWith('_by'))) return '<id>';
 
 	if (typeof value === 'string') {
 		if (/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d/.test(value)) return '<timestamp>';
@@ -61,6 +64,7 @@ function normalize(value: unknown, scrub: RegExp | undefined, key = ''): unknown
 async function run(app: App, scenario: (client: ParityClient) => Promise<void>, scrub?: RegExp) {
 	const token = await signIn(app, await createLegacyUser());
 	const otherToken = await signIn(app, await createLegacyUser());
+	const adminToken = await signIn(app, await createLegacyUser({ isAdmin: true }));
 	const recorded: Recorded[] = [];
 
 	const as = (bearer: string | null) => async (path: string, init: RequestInit = {}) =>
@@ -76,6 +80,7 @@ async function run(app: App, scenario: (client: ParityClient) => Promise<void>, 
 	await scenario({
 		asUser: as(token),
 		asOther: as(otherToken),
+		asAdmin: as(adminToken),
 		asGuest: as(null),
 		record: async (label, response, pick) => {
 			const res = await response;
@@ -97,7 +102,7 @@ async function run(app: App, scenario: (client: ParityClient) => Promise<void>, 
 }
 
 /**
- * Runs `scenario` once per app, each with its own pair of fresh users, and
+ * Runs `scenario` once per app, each with its own fresh users, and
  * asserts the recorded responses match. `scrub` removes text that is unique to
  * a run, such as a random SKU the scenario generated.
  */

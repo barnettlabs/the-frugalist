@@ -7,10 +7,8 @@ import { secureHeaders } from 'hono/secure-headers';
 import { env } from '../config/env.js';
 import { auth } from '../lib/auth.js';
 import { logger } from '../lib/logger.js';
-import { adminAiRoutes } from '../routes/admin-ai.js';
 import { accountRoutes } from '../routes/account.js';
 import { adminRoutes } from '../routes/admin.js';
-import { aiRoutes } from '../routes/ai.js';
 import { authRoutes } from '../routes/auth.js';
 import { calculatorRoutes } from '../routes/calculators.js';
 import { dashboardRoutes } from '../routes/dashboard.js';
@@ -119,11 +117,8 @@ export function createApp() {
 	app.route('/watch', watchRoutes);
 	app.route('/notifications', notificationRoutes);
 	app.route('/devices', deviceRoutes);
-	app.route('/ai', aiRoutes);
 
-	// Admin. The AI routes mount first so /admin/ai/* is matched before the
-	// general admin router sees it.
-	app.route('/admin/ai', adminAiRoutes);
+	// Admin.
 	app.route('/admin', adminRoutes);
 
 	return app;

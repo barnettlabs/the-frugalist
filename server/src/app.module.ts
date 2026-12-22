@@ -2,8 +2,10 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 
 import { ApiExceptionFilter } from './common/api-exception.filter.js';
+import { AuthModule } from './common/auth/auth.module.js';
 import { DatabaseModule } from './common/database.module.js';
 import { CalculatorsModule } from './modules/calculators/calculators.module.js';
+import { DevicesModule } from './modules/devices/devices.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 
 /**
@@ -11,7 +13,7 @@ import { HealthModule } from './modules/health/health.module.js';
  * and routes/, which stays the served API until this one answers every route.
  */
 @Module({
-	imports: [DatabaseModule, HealthModule, CalculatorsModule],
+	imports: [DatabaseModule, AuthModule, HealthModule, CalculatorsModule, DevicesModule],
 	providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule {}

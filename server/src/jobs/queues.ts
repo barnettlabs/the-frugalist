@@ -41,7 +41,7 @@ let notifications: Queue<SendAlertsJob> | null = null;
  * Retries with exponential backoff, since every failure mode here is a
  * transient upstream one - a retailer timing out, a provider 503.
  */
-const defaultJobOptions = {
+export const defaultJobOptions = {
 	attempts: 3,
 	backoff: { type: 'exponential' as const, delay: 30_000 },
 	removeOnComplete: { age: 7 * 24 * 60 * 60, count: 500 },
@@ -76,27 +76,21 @@ export function notificationQueue(): Queue<SendAlertsJob> {
  * ./lock.ts, which the handlers wrap themselves around. This matters: a double
  * run means duplicate alerts to real users.
  */
+export const REPEATABLE_JOBS = [
+	{ queue: QUEUE_NAMES.priceChecks, id: 'hourly-price-check', pattern: '0 * * * *', name: 'check-prices', data: { limit: 50 } },
+	{ queue: QUEUE_NAMES.priceChecks, id: 'twice-daily-price-check', pattern: '0 9,21 * * *', name: 'check-prices', data: { limit: 100 } },
+	{ queue: QUEUE_NAMES.notifications, id: 'send-price-alerts', pattern: '*/15 * * * *', name: 'send-alerts', data: {} },
+] as const;
+
 export async function registerRepeatableJobs(): Promise<void> {
-	const prices = priceCheckQueue();
-	const alerts = notificationQueue();
+	const queues = {
+		[QUEUE_NAMES.priceChecks]: priceCheckQueue() as Queue,
+		[QUEUE_NAMES.notifications]: notificationQueue() as Queue,
+	};
 
-	await prices.upsertJobScheduler(
-		'hourly-price-check',
-		{ pattern: '0 * * * *' },
-		{ name: 'check-prices', data: { limit: 50 } },
-	);
-
-	await prices.upsertJobScheduler(
-		'twice-daily-price-check',
-		{ pattern: '0 9,21 * * *' },
-		{ name: 'check-prices', data: { limit: 100 } },
-	);
-
-	await alerts.upsertJobScheduler(
-		'send-price-alerts',
-		{ pattern: '*/15 * * * *' },
-		{ name: 'send-alerts', data: {} },
-	);
+	for (const job of REPEATABLE_JOBS) {
+		await queues[job.queue].upsertJobScheduler(job.id, { pattern: job.pattern }, { name: job.name, data: job.data });
+	}
 }
 
 export async function closeQueues(): Promise<void> {

@@ -7,13 +7,10 @@ import { Worker } from 'bullmq';
 
 import { env } from './config/env.js';
 import { closeDb } from './db/client.js';
-import { checkPrices } from './jobs/check-prices.js';
 import { assertNoEviction, closeRedis, redisConnection } from './jobs/connection.js';
-import { withoutOverlapping } from './jobs/lock.js';
+import { runPriceCheck, runSendAlerts } from './jobs/handlers.js';
 import { closeQueues, QUEUE_NAMES, type PriceCheckJob, registerRepeatableJobs } from './jobs/queues.js';
-import { sendPendingAlerts } from './jobs/send-alerts.js';
 import { logger } from './lib/logger.js';
-import { withHeartbeat } from './observability/heartbeat.js';
 import { shutdownAnalytics } from './observability/analytics.js';
 import { captureJobError, flushSentry } from './observability/sentry.js';
 
@@ -42,43 +39,17 @@ await registerRepeatableJobs();
 
 log.info('worker starting');
 
+// What a job does lives in jobs/handlers.ts, shared with the NestJS processors.
 const priceCheckWorker = new Worker<PriceCheckJob>(
 	QUEUE_NAMES.priceChecks,
-	async (job) =>
-		withHeartbeat('price-check', async () => {
-			// A run that outlives its TTL is worse than a skipped tick, so the lock
-			// is held for two hours - comfortably longer than any real run, short
-			// enough that a hard crash does not wedge the schedule for a day.
-			const result = await withoutOverlapping('price-check', 2 * 60 * 60, () =>
-				checkPrices({ ...job.data, limit: job.data.limit ?? 50 }),
-			);
-
-			// A skipped run still pings success: the schedule is working, a previous
-			// run is simply still going. Reporting it as a failure would page
-			// someone for a long job doing its job.
-			if (!result.ran) {
-				return { skipped: true, reason: 'previous run still in progress' };
-			}
-
-			return result.value;
-		}),
+	async (job) => runPriceCheck(job.data),
 	{ connection: redisConnection(), concurrency: 1 },
 );
 
-const notificationWorker = new Worker(
-	QUEUE_NAMES.notifications,
-	async () =>
-		withHeartbeat('send-alerts', async () => {
-			const result = await withoutOverlapping('send-alerts', 15 * 60, () => sendPendingAlerts());
-
-			if (!result.ran) {
-				return { skipped: true, reason: 'previous run still in progress' };
-			}
-
-			return result.value;
-		}),
-	{ connection: redisConnection(), concurrency: 1 },
-);
+const notificationWorker = new Worker(QUEUE_NAMES.notifications, async () => runSendAlerts(), {
+	connection: redisConnection(),
+	concurrency: 1,
+});
 
 for (const worker of [priceCheckWorker, notificationWorker]) {
 	worker.on('completed', (job, result) => {

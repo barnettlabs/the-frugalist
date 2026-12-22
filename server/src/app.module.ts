@@ -6,8 +6,6 @@ import { AuthModule } from './common/auth/auth.module.js';
 import { DatabaseModule } from './common/database.module.js';
 import { AccountModule } from './modules/account/account.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
-import { AdminAiModule } from './modules/admin-ai/admin-ai.module.js';
-import { AiModule } from './modules/ai/ai.module.js';
 import { AuthEndpointsModule } from './modules/auth/auth.module.js';
 import { CalculatorsModule } from './modules/calculators/calculators.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
@@ -27,7 +25,7 @@ import { WatchModule } from './modules/watch/watch.module.js';
 	imports: [DatabaseModule, AuthModule, HealthModule, CalculatorsModule, DevicesModule, SheetsModule,
 		AuthEndpointsModule, AccountModule, ProfileModule,
 		NotificationsModule, DashboardModule, PublicModule, WatchModule,
-		AiModule, AdminModule, AdminAiModule],
+		AdminModule],
 	providers: [{ provide: APP_FILTER, useClass: ApiExceptionFilter }],
 })
 export class AppModule {}

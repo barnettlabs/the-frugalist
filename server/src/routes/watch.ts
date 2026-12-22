@@ -49,7 +49,7 @@ const WATCH_TYPES = ['price', 'stock', 'both'] as const;
  * $hidden and must not reach a non-admin caller. Drizzle has no $hidden, so the
  * safe set is named here rather than relying on select().
  */
-const retailerPublicColumns = {
+export const retailerPublicColumns = {
 	id: retailers.id,
 	name: retailers.name,
 	slug: retailers.slug,
@@ -66,7 +66,7 @@ const notificationMethodsField = z
 	})
 	.min(1, 'The notification methods field must have at least 1 item.');
 
-const storeSchema = z.object({
+export const storeSchema = z.object({
 	retailer_id: z.union([z.number(), z.string()], {
 		message: 'The retailer id field is required.',
 	}),
@@ -81,7 +81,7 @@ const storeSchema = z.object({
 	check_interval: r.nullableInteger('check interval', { min: 1, max: 1440 }),
 });
 
-const updateSchema = z.object({
+export const updateSchema = z.object({
 	target_price: r.nullableNumeric('target price', { min: 0.01 }),
 	tracking_end_date: r.nullableDate('tracking end date'),
 	is_active: z.boolean().optional(),
@@ -90,7 +90,7 @@ const updateSchema = z.object({
 	notification_method: z.array(z.enum(NOTIFICATION_METHODS)).nullable().optional(),
 });
 
-const validateSchema = z.object({
+export const validateSchema = z.object({
 	sku_upc: z
 		.string({ message: 'The sku upc field is required.' })
 		.min(1, 'The sku upc field is required.'),
@@ -104,7 +104,7 @@ export const watchRoutes = new Hono<AppEnv>();
 watchRoutes.use('*', requireAuth);
 
 /** Loads a retailer, or 422s the way `exists:retailers,id` did. */
-async function requireRetailer(retailerId: number) {
+export async function requireRetailer(retailerId: number) {
 	const [retailer] = await db()
 		.select()
 		.from(retailers)
@@ -119,7 +119,7 @@ async function requireRetailer(retailerId: number) {
 }
 
 /** The retailer + history + alerts payload the client renders. */
-async function loadRelations(productId: number) {
+export async function loadRelations(productId: number) {
 	const [product] = await db()
 		.select({ product: trackedProducts, retailer: retailerPublicColumns })
 		.from(trackedProducts)
@@ -478,7 +478,7 @@ async function loadOwned(c: Context<AppEnv>) {
 	});
 }
 
-async function insertHistory(productId: number, product: RetailerProduct, at: Date) {
+export async function insertHistory(productId: number, product: RetailerProduct, at: Date) {
 	await db()
 		.insert(priceHistory)
 		.values({
@@ -492,7 +492,7 @@ async function insertHistory(productId: number, product: RetailerProduct, at: Da
 		} as typeof priceHistory.$inferInsert);
 }
 
-async function insertAlert(
+export async function insertAlert(
 	productId: number,
 	oldPrice: number,
 	newPrice: number,
@@ -513,7 +513,7 @@ async function insertAlert(
 }
 
 /** `after_or_equal:today`, compared by calendar day rather than instant. */
-function assertStartDateNotPast(value: string): void {
+export function assertStartDateNotPast(value: string): void {
 	const parsed = new Date(value);
 
 	if (Number.isNaN(parsed.getTime())) {
